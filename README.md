@@ -58,6 +58,20 @@ python programme_echecs.py --navigateur    # dans le navigateur par défaut
   1. Dans l'onglet **Actions**, choisir **Application Windows**, puis **Run workflow**. Le .zip apparaît dans les **Artifacts** de l'exécution.
   2. Autre possibilité : créer une version avec `git tag v1.0.0` puis `git push --tags`. Le .zip est alors joint automatiquement à une **Release**.
 
+## Commentaires par une IA
+
+Le programme analyse lui-même les parties avec Stockfish. Une IA de ton choix (Claude, ChatGPT, Gemini, Le Chat…) peut ensuite les commenter, par simple copier-coller : la page n'envoie rien elle-même et aucune clé n'est nécessaire.
+
+1. **Commenter une partie.** Dans **Analyse**, charge la partie, puis clique sur **Lancer la revue**. Clique ensuite sur **Faire commenter par une IA** :
+   - copie la demande et colle-la dans l'IA ;
+   - copie toute sa réponse et colle-la dans la page.
+
+   Les commentaires sont vérifiés : une phrase qui cite un coup que Stockfish n'a pas calculé est écartée.
+2. **Ranger la partie dans le carnet.** Le bouton **Ajouter au carnet** crée la fiche de la partie, avec ses erreurs, ses points forts et des exercices tirés des moments clés. Tout est calculé par le programme, les commentaires de l'IA s'y ajoutent seulement. Pour un premier utilisateur, le carnet se crée tout seul.
+3. **Faire le bilan.** Dans le **Carnet de coaching**, le bouton **Bilan de mes parties** demande à l'IA une mise à jour du profil, des priorités et de la routine. Le programme vérifie la proposition (liens vers des leçons et exercices existants, coups cités), puis l'affiche. Elle n'est appliquée qu'après validation, et on peut l'annuler.
+
+Dans claude.ai, la page peut aussi demander directement à Claude, sans copier-coller.
+
 ## Page web seule
 
 La page doit être servie par un serveur : un double-clic sur `index.html` ne suffit pas, à cause des moteurs et des fichiers .wasm.

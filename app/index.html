@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Programme d'échecs</title>
-<meta name="claude:search" content="Programme d'entraînement aux échecs avec un menu principal : échiquier d'analyse avec Stockfish, partie contre l'ordinateur (Stockfish ou Maia, un moteur au jeu humain), entraînement aux ouvertures (Londres, Caro-Kann, Est-Indienne), leçons de tactique, mats et finales, exercices et carnet de coaching, et une page de sauvegarde et restauration de la progression dans un fichier. On importe un PGN, on rejoue, commente et dessine des flèches, ou on joue contre le moteur réglable. Plateau vert et crème de tournoi, menu de tuiles illustrées.">
+<meta name="claude:search" content="Programme d'entraînement aux échecs avec un menu principal : échiquier d'analyse avec Stockfish, partie contre l'ordinateur (Stockfish ou Maia, un moteur au jeu humain), entraînement aux ouvertures (Londres, Caro-Kann, Est-Indienne), leçons de tactique, mats et finales, exercices et carnet de coaching, et une page de sauvegarde et restauration de la progression dans un fichier. On importe un PGN, on fait la revue d'une partie avec Stockfish et on la fait commenter par une IA (Claude, ChatGPT…) par copier-coller, puis on la range dans le carnet. On joue aussi contre le moteur réglable. Plateau vert et crème de tournoi, menu de tuiles illustrées.">
 <!-- Bibliothèques servies avec la page (vendor/), pour fonctionner hors ligne. Voir vendor/LICENCES.md.
      Maia (modules ES) : chargée seulement si Maia est choisie comme adversaire. -->
 <script type="importmap">
@@ -193,6 +193,12 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .rgtip{position:absolute;top:4px;transform:translateX(-50%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:12px;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums}
 .rgax{position:relative;height:18px;margin:2px 0 4px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}.rgax span{position:absolute;top:0;transform:translateX(-50%)}
 .rnote{font-size:13px;color:var(--mute);margin:0 0 10px}
+.pont{margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.pont ol{margin:0;padding-left:22px;display:grid;gap:10px}.pont li{line-height:1.45}.pont .row{margin-top:6px}
+.pont textarea{display:block;width:100%;min-height:110px;margin-top:6px;font:14px/1.4 ui-monospace,Consolas,monospace}
+.prop{margin-top:12px;padding:12px;border-left:3px solid var(--acc);background:var(--bg);border-radius:0 8px 8px 0}
+.prop h3{margin:10px 0 4px;font-size:15px}.prop h3:first-child{margin-top:0}.prop ol,.prop ul{margin:0;padding-left:20px}.prop li{margin:3px 0;line-height:1.45}
+.prop .liens{display:block;font-size:13px;color:var(--mute)}
 #rBody h3{font-size:16px;margin:14px 0 4px}
 .rbilan{margin:10px 0 0;padding:10px 12px;border-left:3px solid var(--acc);background:var(--bg);border-radius:0 8px 8px 0;font-size:15px;line-height:1.5}.rbilan p{margin:0 0 6px}.rbilan p:last-child{margin:0}
 .olist .rtxt{display:block;font-size:14px;margin-top:4px;line-height:1.45}.olist .rcl{display:block;font-size:14px;margin-top:6px;line-height:1.45;padding-top:6px;border-top:1px dashed var(--line)}
@@ -667,6 +673,24 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
   <main class="coach">
     <div class="col" id="cCol1">
       <div class="card cplein"><h2>Priorités du moment</h2><ol class="prio" id="cPrio"></ol></div>
+      <div class="card cplein" id="cBil">
+        <h2>Bilan de mes parties <small>par une IA</small></h2>
+        <p class="hint">Une IA relit tes parties analysées et propose de mettre à jour ton profil, tes priorités et ta routine. Rien ne change dans le carnet tant que tu n'as pas validé la proposition.</p>
+        <div class="row">
+          <button class="btn" id="cBilClaude" hidden>Demander à Claude</button>
+          <button class="btn" id="cBilPont" aria-expanded="false">Avec une IA (copier-coller)</button>
+        </div>
+        <div class="pont" id="cBilBox" hidden>
+          <ol>
+            <li><b>Copie la demande</b>, puis colle-la dans une conversation avec l'IA de ton choix (Claude, ChatGPT, Gemini…).<div class="row"><button class="btn main" id="cBilCopier">Copier la demande</button></div></li>
+            <li><b>Copie toute la réponse de l'IA</b> et colle-la ci-dessous, telle quelle.<textarea id="cBilTxt" aria-label="Réponse de l'IA" placeholder="Colle ici la réponse de l'IA…"></textarea></li>
+            <li><div class="row"><button class="btn main" id="cBilLire">Lire la réponse</button></div></li>
+          </ol>
+          <textarea id="cBilOut" readonly aria-label="Demande à copier" style="display:none"></textarea>
+        </div>
+        <div id="cBilMsg" aria-live="polite"></div>
+        <div id="cBilProp"></div>
+      </div>
       <div class="card cplein"><h2>Parties analysées</h2><div id="cGames" class="col" style="gap:10px"></div></div>
     </div>
     <div class="col" id="cCol2">

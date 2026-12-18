@@ -18,6 +18,37 @@ function toast(msg, undo) {
   $('toastB').hidden = !undo; $('toastB').onclick = () => { $('toast').classList.remove('on'); undo(); };
   clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), undo ? 6000 : 2200);
 }
+/* ===== Pont vers une IA, par copier-coller =====
+   La page prépare une demande complète ; on la colle dans l'IA de son choix (Claude, ChatGPT, Gemini…),
+   puis on colle sa réponse ici. iaExtraire retrouve l'objet JSON au milieu du texte. Toute réponse est
+   ensuite vérifiée par le programme, comme une réponse de Claude obtenue directement dans claude.ai. */
+const IA_FIN = 'Réponds avec un seul objet JSON, dans un bloc de code, sans texte avant ni après.';
+const iaDemande = consigne => consigne + '\n\n' + IA_FIN;
+function iaExtraire(txt) {
+  let t = String(txt || '').replace(/^\uFEFF/, '').trim();
+  if (!t) throw new Error('la réponse est vide');
+  const bloc = /```[a-zA-Z]*\s*([\s\S]*?)```/.exec(t); if (bloc && bloc[1].includes('{')) t = bloc[1].trim();
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('aucun objet JSON trouvé (as-tu copié toute la réponse ?)');
+  t = t.slice(a, b + 1);
+  const sansVirgule = x => x.replace(/,\s*([}\]])/g, '$1');
+  for (const x of [t, sansVirgule(t), sansVirgule(t.replace(/[\u201C\u201D]/g, '"'))]) { try { return JSON.parse(x); } catch (e) {} }
+  throw new Error('le JSON de la réponse est mal formé (réponse coupée ?)');
+}
+/* La capacité « sample » (demander à Claude) n'existe que dans l'artifact claude.ai : null ailleurs */
+const IA_SAMPLE = (async () => { try { return window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch (e) { return null; } })();
+const isoJour = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+/* Garde les phrases dont chaque coup cité (notation anglaise) figure dans l'ensemble ok ; compte les autres */
+const IA_COUPS = /\b(O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?)/g;
+function iaFiltre(t, ok, compte) {
+  return String(t || '').split(/(?<=[.!?…])\s+/).filter(ph => {
+    const bon = (ph.match(IA_COUPS) || []).every(x => ok.has(x));
+    if (!bon && compte) compte.n++;
+    return bon;
+  }).join(' ').trim();
+}
+const sanNu = san => san.replace(/[+#?!]/g, '');
+
 function copy(txt, what, outEl) {
   const fall = () => { outEl.style.display = 'block'; outEl.value = txt; outEl.rows = Math.min(10, txt.split('\n').length + 1); outEl.focus(); outEl.select(); toast(what + ' sélectionné : Ctrl+C pour copier'); };
   try { navigator.clipboard.writeText(txt).then(() => { outEl.style.display = 'none'; toast(what + ' copié'); }, fall); } catch (e) { fall(); }
@@ -1135,10 +1166,12 @@ const CO = (() => {
     if (has) {
       h = `<p>${COACH.eleve ? 'Dossier de <b>' + esc(COACH.eleve) + '</b>, mis' : 'Mis'} à jour le ${esc(dateFR(COACH.maj))} : ${plur(COACH.parties.length, 'partie')} ${COACH.parties.length > 1 ? 'analysées' : 'analysée'}, ${plur(EXOS.length, 'exercice')}.</p>`;
       if (DOSSIER_SRC === 'publie' && D.importe) h += `<p class="hint">Un dossier importé (mis à jour le ${esc(dateFR(D.importe.maj))}) est aussi gardé dans ce navigateur : le plus récent est affiché.</p>`;
-      if (DOSSIER_SRC === 'importe' && D.publie) h += `<p class="hint">Le dossier publié avec la page (mis à jour le ${esc(dateFR(D.publie.maj))}) est plus ancien : celui que tu as importé est affiché.</p>`;
+      if (DOSSIER_SRC === 'importe' && D.publie) h += `<p class="hint">Le dossier publié avec la page (mis à jour le ${esc(dateFR(D.publie.maj))}) est plus ancien : celui gardé dans ce navigateur (importé ou complété ici) est affiché.</p>`;
     } else h = `<p>Le carnet se remplit avec ton <b>dossier de coaching</b> : un fichier <b>dossier.json</b> préparé par ton coach après l'analyse de tes parties. Il contient :</p>
       <ul><li>tes parties commentées ;</li><li>tes erreurs récurrentes et tes points forts ;</li><li>tes priorités et ta routine ;</li><li>des exercices tirés de tes propres positions.</li></ul>
-      <p>Importe-le ici : il reste dans ce navigateur, rien n'est envoyé ailleurs.</p>`;
+      <p>Deux façons de le remplir :</p>
+      <ul><li>importer ici le dossier préparé par ton coach : il reste dans ce navigateur, rien n'est envoyé ailleurs ;</li>
+      <li>ou analyser une partie (<a href="#analyse">Analyse</a>, puis « Lancer la revue ») et cliquer sur <b>Ajouter au carnet</b> : le carnet se crée tout seul.</li></ul>`;
     $('cDosTxt').innerHTML = h;
     $('cImpF').textContent = has ? 'Importer un autre dossier' : 'Importer un fichier';
     $('cCopy').hidden = !has;
@@ -1161,7 +1194,131 @@ const CO = (() => {
     $('cForts').innerHTML = bars(count(COACH.parties.flatMap(p => p.forts || [])), COACH.forts, 'good');
     $('cGames').innerHTML = COACH.parties.map(p => `<div class="game"><h3>${esc(p.date)} · ${esc(p.blancs)} – ${esc(p.noirs)}</h3><p>${esc(p.cadence)} · tu avais les ${esc(p.couleur)} · ${esc(p.ouverture)} · <b>${esc(p.resultat)}</b></p><p>${esc(p.resume)}</p><div class="row"><button class="btn" data-g="${esc(p.id)}">Ouvrir l'analyse annotée</button><button class="btn" data-m="exercices" data-id="${esc((EXOS.find(e => e.partie === p.id) || {}).id || 'securite')}">Exercices de cette partie</button></div></div>`).join('');
     $('cRoutine').innerHTML = COACH.routine.map(r => `<li>${esc(r)}</li>`).join('');
+    $('cBilClaude').disabled = $('cBilPont').disabled = !COACH.parties.length;
+    if (!COACH.parties.length) $('cBilMsg').innerHTML = '<p class="hint">Ajoute d\'abord au moins une partie analysée.</p>';
+    else if (/^Ajoute d/.test($('cBilMsg').textContent)) $('cBilMsg').innerHTML = '';
   }
+
+  /* ---- Bilan de mes parties : une IA propose profil, priorités et routine ; le programme vérifie, l'élève valide ---- */
+  let prop = null, bilRun = null, sampleC = null;
+  const catalogue = () => ({
+    lecons: new Map(LESSONS.map(l => [l.id, l.title])),
+    ouvertures: new Map(OPENINGS.map(o => [o.id, o.name])),
+    exercices: new Map(EXOS.map(x => [x.id, x.titre || x.id]))
+  });
+  function consigneBilan() {
+    const cat = catalogue(), tags = Object.assign({}, COACH.tags), forts = Object.assign({}, COACH.forts);
+    const compte = l => Object.entries(l.reduce((c, k) => (c[k] = (c[k] || 0) + 1, c), {})).sort((a, b) => b[1] - a[1]);
+    const err = compte(COACH.parties.flatMap(p => p.erreurs || [])).map(([k, n]) => `- ${tags[k] || k} : ${n}`).join('\n');
+    const fo = compte(COACH.parties.flatMap(p => p.forts || [])).map(([k, n]) => `- ${forts[k] || k} : ${n}`).join('\n');
+    const parties = COACH.parties.map(p => `- ${p.date} · ${p.blancs} – ${p.noirs} · ${p.cadence} · ${p.couleur} · ${p.resultat} · ${p.ouverture}\n  Résumé : ${p.resume}\n  Erreurs : ${(p.erreurs || []).map(k => tags[k] || k).join(', ') || 'aucune'} ; points forts : ${(p.forts || []).map(k => forts[k] || k).join(', ') || 'aucun'}`).join('\n');
+    const liste = (m, map) => [...map].map(([id, t]) => `- ${m} / ${id} : ${t}`).join('\n');
+    return `Tu es l'entraîneur d'échecs d'un élève${COACH.eleve ? ' (' + COACH.eleve + ')' : ''}. Voici son carnet : ses parties analysées (les erreurs et points forts ont été repérés par le programme avec le moteur Stockfish), son profil, ses priorités et sa routine actuels. Propose une mise à jour du profil, des priorités et de la routine.
+
+Règles :
+- Écris en français, en tutoyant l'élève, avec des phrases simples, bienveillantes et franches.
+- Profil : 4 à 7 lignes, chacune [libellé court, texte]. Garde les informations utiles du profil actuel (classement, objectif, format d'entraînement…) et mets à jour le bilan des parties.
+- Priorités : 2 à 4, de la plus importante à la moins importante. Pour chacune : « titre » (une consigne courte à appliquer pendant les parties), « pourquoi » (1 à 3 phrases qui s'appuient sur des parties précises, en citant leur date), « liens » (1 à 3 éléments choisis UNIQUEMENT dans le catalogue ci-dessous, sous la forme ["module", "id", "libellé à afficher"]).
+- Routine : 3 à 5 étapes courtes pour une séance quotidienne.
+- Ne cite que des coups qui figurent déjà dans les résumés ci-dessous, écrits exactement comme eux. N'invente aucun coup ni aucune variante.
+
+Profil actuel :
+${COACH.profil.map(([k, v]) => `- ${k} : ${v}`).join('\n') || '(vide)'}
+
+Priorités actuelles :
+${COACH.priorites.map(p => `- ${p.titre}`).join('\n') || '(aucune)'}
+
+Routine actuelle :
+${COACH.routine.map(r => `- ${r}`).join('\n') || '(aucune)'}
+
+Parties analysées (${COACH.parties.length}) :
+${parties}
+
+Erreurs, toutes parties confondues :
+${err || '(aucune)'}
+
+Points forts, toutes parties confondues :
+${fo || '(aucun)'}
+
+Catalogue des liens possibles (module / id : titre) :
+${liste('lecons', cat.lecons)}
+${liste('ouvertures', cat.ouvertures)}
+${liste('exercices', cat.exercices)}
+
+Réponds uniquement avec un objet JSON de cette forme :
+{"profil": [["Classement", "…"], ["Objectif", "…"]], "priorites": [{"titre": "…", "pourquoi": "…", "liens": [["lecons", "t-fourchette", "Leçon : la fourchette"]]}], "routine": ["…", "…"]}`;
+  }
+  /* Vérifie une proposition : formes, liens existants, coups cités présents dans les parties */
+  function verifierBilan(v) {
+    if (!v || typeof v !== 'object') throw new Error('la réponse ne contient pas d\'objet');
+    const ok = new Set(), cat = catalogue(), cpt = { n: 0 };
+    for (const p of COACH.parties) {
+      try { const g = parsePGN(p.pgn); let n = g.root; while (n.children.length) { n = n.children[0]; ok.add(sanNu(n.san)); } } catch (e) {}
+      (String(p.resume || '').match(IA_COUPS) || []).forEach(x => ok.add(x));
+    }
+    const txt = (t, max) => iaFiltre(String(t || '').trim(), ok, cpt).slice(0, max || 400);
+    let liensEcartes = 0;
+    const r = {
+      profil: (Array.isArray(v.profil) ? v.profil : []).filter(x => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && typeof x[1] === 'string')
+        .map(([k, t]) => [k.trim().slice(0, 60), txt(t)]).filter(([k, t]) => k && t).slice(0, 8),
+      priorites: (Array.isArray(v.priorites) ? v.priorites : []).filter(p => p && typeof p.titre === 'string' && p.titre.trim()).slice(0, 5).map(p => ({
+        titre: txt(p.titre, 160), pourquoi: txt(p.pourquoi, 600),
+        liens: (Array.isArray(p.liens) ? p.liens : []).filter(l => {
+          const bon = Array.isArray(l) && l.length === 3 && cat[l[0]] && cat[l[0]].has(l[1]) && typeof l[2] === 'string';
+          if (!bon) liensEcartes++;
+          return bon;
+        }).slice(0, 4).map(l => [l[0], l[1], l[2].slice(0, 80)])
+      })).filter(p => p.titre),
+      routine: (Array.isArray(v.routine) ? v.routine : []).filter(x => typeof x === 'string').map(x => txt(x, 200)).filter(Boolean).slice(0, 8)
+    };
+    if (!r.profil.length && !r.priorites.length && !r.routine.length) throw new Error('aucun élément utilisable (profil, priorités, routine)');
+    r.ecartees = cpt.n; r.liensEcartes = liensEcartes;
+    return r;
+  }
+  function montrerProp() {
+    const el = $('cBilProp');
+    if (!prop) { el.innerHTML = ''; return; }
+    const nb = (a, m) => a.length ? '' : `<p class="hint">Pas de ${m} dans la proposition : l'actuel sera gardé.</p>`;
+    el.innerHTML = `<div class="prop">
+      <h3>Profil</h3>${nb(prop.profil, 'profil')}<dl class="kv">${prop.profil.map(([k, t]) => `<dt>${esc(k)}</dt><dd>${esc(t)}</dd>`).join('')}</dl>
+      <h3>Priorités</h3>${nb(prop.priorites, 'priorités')}<ol>${prop.priorites.map(p => `<li><b>${esc(p.titre)}</b>${p.pourquoi ? ' ' + esc(p.pourquoi) : ''}${p.liens.length ? `<span class="liens">${p.liens.map(l => esc(l[2])).join(' · ')}</span>` : ''}</li>`).join('')}</ol>
+      <h3>Routine</h3>${nb(prop.routine, 'routine')}<ol>${prop.routine.map(r => `<li>${esc(r)}</li>`).join('')}</ol>
+      ${prop.ecartees || prop.liensEcartes ? `<p class="rnote" style="margin-top:8px">${[prop.ecartees && prop.ecartees + ' phrase' + (prop.ecartees > 1 ? 's écartées' : ' écartée') + ' (coup absent de tes parties)', prop.liensEcartes && prop.liensEcartes + ' lien' + (prop.liensEcartes > 1 ? 's écartés' : ' écarté') + ' (introuvable dans le programme)'].filter(Boolean).join(' ; ')}.</p>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn main" id="cBilOk">Mettre à jour le carnet</button><button class="btn" id="cBilNon">Ignorer cette proposition</button></div>
+    </div>`;
+    $('cBilOk').focus();
+  }
+  function recevoir(v) {
+    try { prop = verifierBilan(v); $('cBilMsg').innerHTML = ''; $('cBilBox').hidden = true; $('cBilPont').setAttribute('aria-expanded', 'false'); }
+    catch (e) { prop = null; $('cBilMsg').innerHTML = `<p class="err" role="alert">Proposition inutilisable : ${esc(e.message)}.</p>`; }
+    montrerProp();
+  }
+  $('cBilPont').onclick = () => { const o = $('cBilBox').hidden; $('cBilBox').hidden = !o; $('cBilPont').setAttribute('aria-expanded', String(o)); };
+  $('cBilCopier').onclick = () => copy(iaDemande(consigneBilan()), 'Demande', $('cBilOut'));
+  $('cBilLire').onclick = () => {
+    let v; try { v = iaExtraire($('cBilTxt').value); } catch (e) { $('cBilMsg').innerHTML = `<p class="err" role="alert">Réponse illisible : ${esc(e.message)}.</p>`; return; }
+    recevoir(v);
+  };
+  $('cBilClaude').onclick = async () => {
+    if (!sampleC || bilRun) return;
+    bilRun = new AbortController(); $('cBilClaude').disabled = true;
+    $('cBilMsg').innerHTML = '<p>Claude relit tes parties (souvent 20 à 60 secondes)…</p>';
+    try { recevoir(await sampleC.json(consigneBilan(), { modelTier: 'default', signal: bilRun.signal })); }
+    catch (e) {
+      const code = e && e.code;
+      $('cBilMsg').innerHTML = `<p class="err" role="alert">${code === 'rate_limited' ? 'Limite d\'utilisation de Claude atteinte : réessaie plus tard, ou utilise le copier-coller.' : 'Claude n\'a pas pu répondre. Réessaie, ou utilise le copier-coller.'}</p>`;
+    } finally { bilRun = null; $('cBilClaude').disabled = !COACH.parties.length; }
+  };
+  $('cBilProp').addEventListener('click', e => {
+    if (e.target.id === 'cBilNon') { prop = null; montrerProp(); }
+    if (e.target.id === 'cBilOk' && prop) {
+      const p = prop;
+      const errs = D.modifier(d => { if (p.profil.length) d.profil = p.profil; if (p.priorites.length) d.priorites = p.priorites; if (p.routine.length) d.routine = p.routine; }, 'Carnet mis à jour');
+      if (errs.length) $('cBilMsg').innerHTML = `<p class="err" role="alert">Mise à jour impossible : ${esc(errs[0])}.</p>`;
+      else { prop = null; montrerProp(); $('cBilTxt').value = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    }
+  });
+  IA_SAMPLE.then(x => { if (x) { sampleC = x; $('cBilClaude').hidden = false; } });
   /* Import : fichier ou texte collé, vérifié avant d'être gardé */
   function importer(txt) {
     const e = D.importer(txt);
@@ -1233,7 +1390,7 @@ const H = (() => {
 const R = (() => {
   const KEY = 'echiquier-revue';
   let st = store.get(KEY);        // { cle, depth, camp, evs, notes } : dernière revue
-  let run = null, claudeRun = null, err = '', sample = null, focus = null, memo = null, lastCle = null;
+  let run = null, claudeRun = null, err = '', sample = null, focus = null, memo = null, lastCle = null, pont = false;
   const game = () => A.game;
   const valide = () => !!(st && st.evs && st.cle === revueCle(game()));
   /* Bilan de la revue pour la partie affichée (recalculé si la partie ou le camp change) */
@@ -1252,6 +1409,7 @@ const R = (() => {
     return A.flipped ? 'b' : 'w';
   }
   const tagOf = m => (st.notes && st.notes.tags && st.notes.tags[m.i]) || m.tag;
+  const qui = () => st && st.notes && st.notes.source === 'ia' ? 'IA' : 'Claude';   // auteur des commentaires affichés
   const nag = c => ({ '??': 4, '?': 2, '?!': 6 })[c];
 
   /* Courbe : chances de gain des Blancs, coup par coup. Zone blanche sous la courbe, noire au-dessus :
@@ -1344,19 +1502,32 @@ const R = (() => {
     const stats = [[b.precision + ' %', 'précision de tes coups (adversaire : ' + b.precisionAdv + ' %)'], [c['??'], 'gaffe' + (c['??'] > 1 ? 's' : '')], [c['?'], 'erreur' + (c['?'] > 1 ? 's' : '')], [c['?!'], 'imprécision' + (c['?!'] > 1 ? 's' : '')]];
     const mom = b.moments.map(m => `<li><button data-act="voir" data-i="${m.i}" aria-current="${!!(focus && focus.i === m.i)}">
         <b><span class="ng ${NAGCLS[nag(m.cls)]}">${m.cls}</span> ${esc(m.coup)} · ${esc(m.libelle)}</b>${tagOf(m) && COACH.tags[tagOf(m)] ? `<small>${esc(COACH.tags[tagOf(m)])}</small>` : ''}
-        <span class="rtxt">${esc(m.texte)}</span>${nt && nt.moments && nt.moments[m.i] ? `<span class="rcl"><b>Claude :</b> ${esc(nt.moments[m.i])}</span>` : ''}</button></li>`).join('');
-    const forts = b.forts.map(f => `<li><button data-act="voir" data-i="${f.i}" data-fort="1"><b><span class="ng good">!</span> ${esc(f.coup)}</b><span class="rtxt">${esc(f.texte)}</span>${nt && nt.forts && nt.forts[f.i] ? `<span class="rcl"><b>Claude :</b> ${esc(nt.forts[f.i])}</span>` : ''}</button></li>`).join('');
+        <span class="rtxt">${esc(m.texte)}</span>${nt && nt.moments && nt.moments[m.i] ? `<span class="rcl"><b>${qui()} :</b> ${esc(nt.moments[m.i])}</span>` : ''}</button></li>`).join('');
+    const forts = b.forts.map(f => `<li><button data-act="voir" data-i="${f.i}" data-fort="1"><b><span class="ng good">!</span> ${esc(f.coup)}</b><span class="rtxt">${esc(f.texte)}</span>${nt && nt.forts && nt.forts[f.i] ? `<span class="rcl"><b>${qui()} :</b> ${esc(nt.forts[f.i])}</span>` : ''}</button></li>`).join('');
+    const pontBtn = `<button class="btn" data-act="pont" aria-expanded="${pont}">${sample ? 'Avec une autre IA' : nt ? 'Refaire les commentaires' : 'Faire commenter par une IA'}</button>`;
     const cl = claudeRun ? `<p>Claude rédige ses commentaires (souvent 20 à 60 secondes)…</p><div class="row"><button class="btn" data-act="cstop">Arrêter</button></div>`
-      : sample ? `<div class="row"><button class="btn" data-act="claude">${nt ? 'Refaire les commentaires de Claude' : 'Faire commenter par Claude'}</button></div>
-        <p class="hint">Claude explique ces moments avec le vocabulaire du carnet, à partir des coups calculés par Stockfish. Ça utilise ton compte Claude ; la première fois, claude.ai te demande l'autorisation.</p>` : '';
+      : `<div class="row">${sample ? `<button class="btn" data-act="claude">${nt ? 'Refaire les commentaires de Claude' : 'Faire commenter par Claude'}</button>` : ''}${pontBtn}</div>
+        <p class="hint">${sample ? 'Claude explique ces moments avec le vocabulaire du carnet, à partir des coups calculés par Stockfish. Ça utilise ton compte Claude ; la première fois, claude.ai te demande l\'autorisation. « Avec une autre IA » : par copier-coller, avec ChatGPT, Gemini…'
+          : 'Une IA de ton choix (Claude, ChatGPT, Gemini…) explique ces moments à partir des coups calculés par Stockfish, par copier-coller. La page n\'envoie rien elle-même.'}</p>
+        ${pont ? `<div class="pont">
+          <ol>
+            <li><b>Copie la demande</b>, puis colle-la dans une conversation avec l'IA de ton choix.<div class="row"><button class="btn main" data-act="pcopier">Copier la demande</button></div></li>
+            <li><b>Copie toute la réponse de l'IA</b> et colle-la ci-dessous, telle quelle.<textarea id="rPontTxt" aria-label="Réponse de l'IA" placeholder="Colle ici la réponse de l'IA…"></textarea></li>
+            <li><div class="row"><button class="btn main" data-act="plire">Lire la réponse</button><button class="btn" data-act="pont">Fermer</button></div></li>
+          </ol>
+          <p class="hint">Les commentaires sont vérifiés : une phrase qui cite un coup que Stockfish n'a pas calculé est écartée.</p>
+          <textarea id="rPontOut" readonly aria-label="Demande à copier" style="display:none"></textarea>
+        </div>` : ''}`;
+    const pontVal = $('rPontTxt') ? $('rPontTxt').value : '';
     box.innerHTML = `<div class="rform">${campSel}</div><div class="stats">${stats.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
-      ${nt && (nt.bilan || nt.conseil) ? `<div class="rbilan">${nt.bilan ? `<p><b>Bilan de Claude :</b> ${esc(nt.bilan)}</p>` : ''}${nt.conseil ? `<p><b>À travailler :</b> ${esc(nt.conseil)}</p>` : ''}${nt.ecartees ? `<p class="rnote">${nt.ecartees} phrase${nt.ecartees > 1 ? 's' : ''} écartée${nt.ecartees > 1 ? 's' : ''} : coup non vérifié par Stockfish.</p>` : ''}</div>` : ''}
+      ${nt && (nt.bilan || nt.conseil) ? `<div class="rbilan">${nt.bilan ? `<p><b>Bilan ${qui() === 'Claude' ? 'de Claude' : 'de l\'IA'} :</b> ${esc(nt.bilan)}</p>` : ''}${nt.conseil ? `<p><b>À travailler :</b> ${esc(nt.conseil)}</p>` : ''}${nt.ecartees ? `<p class="rnote">${nt.ecartees} phrase${nt.ecartees > 1 ? 's' : ''} écartée${nt.ecartees > 1 ? 's' : ''} : coup non vérifié par Stockfish.</p>` : ''}</div>` : ''}
       ${cl}${errHTML}
       <h3>Moments clés</h3>${mom ? `<ol class="olist">${mom}</ol>` : '<p class="hint">Aucune gaffe ni erreur de ta part selon Stockfish. Bravo.</p>'}
       ${forts ? `<h3>Points forts</h3><ol class="olist">${forts}</ol>` : ''}
-      <div class="row" style="margin-top:10px"><button class="btn" data-act="ajouter">Ajouter à la partie</button><button class="btn" data-act="copier">Copier pour le coach</button><button class="btn" data-act="refaire">Refaire la revue</button></div>
-      <p class="hint">Courbe : zone blanche = chances de gain des Blancs ; trait bleu = position affichée ; traits rouges = tes moments clés. « Ajouter à la partie » écrit les symboles, les commentaires et les meilleures suites dans la feuille de notation. « Copier pour le coach » copie la partie annotée sans toucher à la tienne.</p>
+      <div class="row" style="margin-top:10px"><button class="btn main" data-act="carnet">Ajouter au carnet</button><button class="btn" data-act="ajouter">Ajouter à la partie</button><button class="btn" data-act="copier">Copier pour le coach</button><button class="btn" data-act="refaire">Refaire la revue</button></div>
+      <p class="hint">Courbe : zone blanche = chances de gain des Blancs ; trait bleu = position affichée ; traits rouges = tes moments clés. « Ajouter au carnet » range la partie dans ton carnet de coaching, avec ses erreurs, ses points forts et des exercices tirés de tes moments clés. « Ajouter à la partie » écrit les symboles, les commentaires et les meilleures suites dans la feuille de notation. « Copier pour le coach » copie la partie annotée sans toucher à la tienne.</p>
       <textarea id="rOut" readonly aria-label="Partie annotée à copier" style="display:none"></textarea>`;
+    if ($('rPontTxt')) $('rPontTxt').value = pontVal;
     posCur();
   }
   /* Encadré sous la courbe : le moment clé ou le point fort de la position affichée, et les boutons pour passer au précédent ou au suivant */
@@ -1367,8 +1538,8 @@ const R = (() => {
     const prev = b.moments.filter(x => x.i - 1 < i && x !== m).pop(), next = b.moments.find(x => x.i - 1 > i && x !== m);
     let h;
     if (m) h = `<p><b><span class="ng ${NAGCLS[nag(m.cls)]}">${m.cls}</span> ${esc(m.coup)} · ${esc(m.libelle)}</b>${m.i - 1 === i ? ' <small>(position avant le coup : flèche verte = meilleur, rouge = joué)</small>' : ''}</p>
-      <p>${esc(m.texte)}</p>${nt.moments && nt.moments[m.i] ? `<span class="rcl"><b>Claude :</b> ${esc(nt.moments[m.i])}</span>` : ''}`;
-    else if (f) h = `<p><b><span class="ng good">!</span> ${esc(f.coup)} · point fort</b></p><p>${esc(f.texte)}</p>${nt.forts && nt.forts[f.i] ? `<span class="rcl"><b>Claude :</b> ${esc(nt.forts[f.i])}</span>` : ''}`;
+      <p>${esc(m.texte)}</p>${nt.moments && nt.moments[m.i] ? `<span class="rcl"><b>${qui()} :</b> ${esc(nt.moments[m.i])}</span>` : ''}`;
+    else if (f) h = `<p><b><span class="ng good">!</span> ${esc(f.coup)} · point fort</b></p><p>${esc(f.texte)}</p>${nt.forts && nt.forts[f.i] ? `<span class="rcl"><b>${qui()} :</b> ${esc(nt.forts[f.i])}</span>` : ''}`;
     else h = `<p class="vide">Pas de moment clé à cette position.</p>`;
     el.classList.toggle('vide', !m && !f);
     el.innerHTML = h + `<div class="row">${prev ? `<button class="btn" data-act="voir" data-i="${prev.i}" data-reste="1">◀ ${esc(prev.coup)}</button>` : ''}${next ? `<button class="btn" data-act="voir" data-i="${next.i}" data-reste="1">${esc(next.coup)} ▶</button>` : ''}</div>`;
@@ -1436,16 +1607,10 @@ Réponds uniquement avec un objet JSON de cette forme :
   }
   /* Garde les phrases dont chaque coup cité figure dans la partie ou dans les suites calculées par Stockfish */
   function verifier(v, b) {
-    const ok = new Set(), add = san => ok.add(san.replace(/[+#?!]/g, ''));
+    const ok = new Set(), add = san => ok.add(sanNu(san));
     revueLigne(game()).slice(1).forEach(n => add(n.san));
     b.moments.forEach(m => { m.meilleure.forEach(x => add(x.san)); m.punition.forEach(x => add(x.san)); });
-    const RE = /\b(O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?)/g;
-    let ecartees = 0;
-    const propre = t => String(t || '').split(/(?<=[.!?…])\s+/).filter(ph => {
-      const bon = (ph.match(RE) || []).every(x => ok.has(x));
-      if (!bon) ecartees++;
-      return bon;
-    }).join(' ').trim();
+    const cpt = { n: 0 }, propre = t => iaFiltre(t, ok, cpt);
     const ids = new Set(b.moments.map(m => m.i)), fids = new Set(b.forts.map(f => f.i));
     const notes = { bilan: propre(v && v.bilan), conseil: propre(v && v.conseil), moments: {}, forts: {}, tags: {} };
     for (const m of (v && Array.isArray(v.moments) ? v.moments : [])) {
@@ -1457,7 +1622,7 @@ Réponds uniquement avec un objet JSON de cette forme :
       const i = +(f && f.id); if (!fids.has(i)) continue;
       const t = propre(f.commentaire); if (t) notes.forts[i] = t;
     }
-    notes.ecartees = ecartees;
+    notes.ecartees = cpt.n;
     return notes;
   }
   async function commenter() {
@@ -1465,7 +1630,7 @@ Réponds uniquement avec un objet JSON de cette forme :
     err = ''; claudeRun = new AbortController(); render();
     try {
       const v = await sample.json(consigne(b), { modelTier: 'default', signal: claudeRun.signal });
-      const notes = verifier(v, b);
+      const notes = Object.assign(verifier(v, b), { source: 'claude' });
       if (!notes.bilan && !Object.keys(notes.moments).length && !Object.keys(notes.forts).length) err = 'La réponse de Claude n\'a pas pu être utilisée. Réessaie.';
       else { st.notes = notes; store.set(KEY, st); }
     } catch (e) {
@@ -1475,6 +1640,55 @@ Réponds uniquement avec un objet JSON de cette forme :
       else if (code === 'session_expired') err = 'Ta session claude.ai a expiré : reconnecte-toi, puis réessaie.';
       else if (code !== 'cancelled') err = 'La réponse de Claude n\'a pas pu être utilisée. Réessaie.';
     } finally { claudeRun = null; render(); }
+  }
+
+  /* Pont copier-coller : la réponse collée passe par la même vérification qu'une réponse de Claude */
+  function lirePont() {
+    const b = bilan(); if (!b) return;
+    err = '';
+    let v;
+    try { v = iaExtraire($('rPontTxt').value); }
+    catch (e) { err = 'Réponse illisible : ' + e.message + '.'; render(); return; }
+    const notes = verifier(v, b), nm = Object.keys(notes.moments).length, nf = Object.keys(notes.forts).length;
+    if (!notes.bilan && !nm && !nf) { err = 'Aucun commentaire utilisable : vérifie que c\'est bien la réponse à la demande copiée pour cette partie.'; render(); return; }
+    notes.source = 'ia'; st.notes = notes; store.set(KEY, st); pont = false; render();
+    toast('Commentaires repris : ' + [nm && nm + ' moment' + (nm > 1 ? 's' : ''), nf && nf + ' point' + (nf > 1 ? 's' : '') + ' fort' + (nf > 1 ? 's' : ''), notes.bilan && 'bilan'].filter(Boolean).join(', '));
+  }
+
+  /* Fiche pour le carnet : tout est calculé par le programme (Stockfish) ; les commentaires de l'IA,
+     s'il y en a, ne font que s'ajouter aux textes. */
+  function fiche(b) {
+    const g = game(), h = g.headers, v = x => x && x !== '?' ? String(x) : '';
+    const dm = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(h.Date || ''), jour = isoJour();
+    const date = dm ? `${dm[3]}/${dm[2]}/${dm[1]}` : jour.split('-').reverse().join('/');
+    let x = 0; for (const ch of revueCle(g)) x = (x * 31 + ch.charCodeAt(0)) | 0;
+    const id = 'p' + (dm ? dm[1] + dm[2] + dm[3] : jour.replace(/-/g, '')) + '-' + (x >>> 0).toString(36).slice(0, 5);
+    const cote = b.camp === 'w' ? 'Blancs' : 'Noirs';
+    const nom = c => { const n = v(c === 'w' ? h.White : h.Black), e = v(c === 'w' ? h.WhiteElo : h.BlackElo); return (n || (c === 'w' ? 'Blancs' : 'Noirs')) + (e ? ` (${e})` : ''); };
+    const tc = /^(\d+)(?:\+(\d+))?$/.exec(h.TimeControl || '');
+    const cadence = tc ? Math.round(tc[1] / 60) + ' min' + (tc[2] && +tc[2] ? ' + ' + tc[2] + ' s' : '') : 'sans pendule';
+    const r = h.Result || '*', gagne = b.camp === 'w' ? '1-0' : '0-1';
+    const resultat = r === '1/2-1/2' ? 'Nulle (½-½)' : r === gagne ? `Victoire (${r})` : r === '*' ? 'Partie non terminée' : `Défaite (${r})`;
+    const nt = st.notes, c = b.compte, pl = (k, m) => k + ' ' + m + (k > 1 ? 's' : '');
+    const resume = nt && nt.bilan ? nt.bilan + (nt.conseil ? ' À travailler : ' + nt.conseil : '')
+      : `Revue Stockfish : précision ${b.precision} %, ${pl(c['??'], 'gaffe')}, ${pl(c['?'], 'erreur')}.` + (b.moments.length ? ' Moments clés : ' + b.moments.map(m => m.coup).join(', ') + '.' : '');
+    const copie = parsePGN(toPGN(g)), bc = revueBilan(revueLigne(copie), st.evs, st.camp);
+    bc.moments.forEach(m => { const o = b.moments.find(y => y.i === m.i); if (o) m.tag = tagOf(o); });
+    annote(copie, bc);
+    const partie = { id, date, blancs: nom('w'), noirs: nom('b'), cadence, couleur: cote, resultat, ouverture: v(h.Opening) || (v(h.ECO) ? 'ECO ' + h.ECO : 'non renseignée'), resume,
+      erreurs: b.moments.map(tagOf).filter(Boolean), forts: [...new Set(b.forts.map(f => f.tag))], pgn: toPGN(copie) };
+    const exos = [];
+    for (const m of b.moments) {
+      const best = m.meilleure[0]; if (!best || sameMove(best.m, m.node.m)) continue;
+      const note = nt && nt.moments && nt.moments[m.i], intro = `Partie du ${date}, tu as les ${cote}. `;
+      const ex = { id: id + '-' + m.i, partie: id, fen: toFEN(m.node.parent.s) };
+      if (m.matRate != null && m.matRate >= 1 && m.matRate <= 4) Object.assign(ex, { titre: 'Le mat en ' + m.matRate + ' raté', t: 'mate', n: m.matRate, text: intro + `Tu as un mat en ${m.matRate}. Cherche d'abord les échecs.` });
+      else if (m.occasion) Object.assign(ex, { titre: 'Punis la gaffe ' + m.prev, t: 'line', sol: [[best.san]], text: intro + `Ton adversaire vient de jouer ${m.prev}, une gaffe. Trouve le coup qui en profite.` });
+      else Object.assign(ex, { titre: 'Mieux que ' + m.coup, t: 'line', sol: [[best.san]], text: intro + `Dans la partie, tu as joué ${m.coup} (${m.cls === '??' ? 'gaffe' : 'erreur'} selon Stockfish). Trouve le meilleur coup.` });
+      ex.after = `Selon Stockfish, le meilleur était ${revueCoup(best)} : ${revueSuite(m.meilleure, 3)}.` + (note ? ' ' + note : '');
+      exos.push(ex);
+    }
+    return { partie, exos, eleve: v(b.camp === 'w' ? h.White : h.Black) };
   }
 
   /* ---- actions ---- */
@@ -1498,6 +1712,14 @@ Réponds uniquement avec un objet JSON de cette forme :
     else if (act === 'stop') { if (run && run.opt.annuler) run.opt.annuler(); }
     else if (act === 'refaire') { st = null; memo = null; store.set(KEY, null); render(); }
     else if (act === 'claude') commenter();
+    else if (act === 'pont') { pont = !pont; err = ''; render(); if (pont && $('rPontTxt')) $('rPontTxt').scrollIntoView({ block: 'nearest' }); }
+    else if (act === 'pcopier') { const b = bilan(); if (b) copy(iaDemande(consigne(b)), 'Demande', $('rPontOut')); }
+    else if (act === 'plire') lirePont();
+    else if (act === 'carnet') {
+      const b = bilan(); if (!b) return;
+      const e = D.ajouterPartie(fiche(b));
+      if (e.length) { err = 'Impossible d\'ajouter la partie au carnet : ' + e[0]; render(); }
+    }
     else if (act === 'cstop') { if (claudeRun) claudeRun.abort(); }
     else if (act === 'voir') voir(+t.dataset.i, !!t.closest('#rBody'));   // depuis le détail (bas de page), on remonte
     else if (act === 'ajouter') {
@@ -1531,10 +1753,8 @@ Réponds uniquement avec un objet JSON de cette forme :
     if (box && !box.contains(e.relatedTarget)) box.querySelectorAll('.rghov,.rgtip').forEach(x => { x.hidden = true; });
   });
   }
-  /* La capacité « sample » n'existe que dans l'artifact claude.ai ; ailleurs, le bouton reste caché */
-  (async () => {
-    try { if (window.claude && window.claude.use) { sample = await window.claude.use('sample'); render(); } } catch (e) { sample = null; }
-  })();
+  /* La capacité « sample » n'existe que dans l'artifact claude.ai ; ailleurs, seul le pont copier-coller est proposé */
+  IA_SAMPLE.then(x => { if (x) { sample = x; render(); } });
   return {
     render,
     /* appelé à chaque affichage de l'analyse : ne refait la carte que si la partie a changé */
@@ -1694,7 +1914,7 @@ const D = (() => {
   let publie = null, importe = null;
   const lire = () => { const d = store.get(DOSSIER_KEY); return d && !checkDossier(d).length ? d : null; };
   function choisir() {
-    const src = publie && importe ? (importe.maj > publie.maj ? 'importe' : 'publie') : publie ? 'publie' : importe ? 'importe' : null;
+    const src = publie && importe ? (importe.maj >= publie.maj ? 'importe' : 'publie') : publie ? 'publie' : importe ? 'importe' : null;
     setDossier(src === 'publie' ? publie : src === 'importe' ? importe : null, src);
     X.reset();
     if (view === 'accueil' || view === 'coaching' || view === 'exercices') MODS[view].enter();
@@ -1719,6 +1939,33 @@ const D = (() => {
       const e = checkDossier(d); if (e.length) return e;
       importe = d; store.set(DOSSIER_KEY, d); choisir();
       return [];
+    },
+    /* Change le dossier affiché (ou en crée un) et le garde dans ce navigateur, avec annulation possible.
+       f reçoit une copie modifiable ; renvoie la liste des problèmes (vide si c'est fait). */
+    modifier(f, message, nom) {
+      const base = DOSSIER_SRC === 'publie' ? publie : DOSSIER_SRC === 'importe' ? importe : null, avant = importe;
+      const d = base ? JSON.parse(JSON.stringify(base)) : { format: DOSSIER_FORMAT, version: 1, eleve: nom || '', maj: '', profil: [], priorites: [], routine: [], parties: [], exercices: [] };
+      f(d);
+      d.maj = isoJour();
+      const e = checkDossier(d); if (e.length) return e;
+      importe = d; store.set(DOSSIER_KEY, d); choisir();
+      toast(message, () => { importe = avant; if (avant) store.set(DOSSIER_KEY, avant); else try { localStorage.removeItem(DOSSIER_KEY); } catch (x) {} choisir(); });
+      return [];
+    },
+    /* Ajoute (ou remplace) une partie analysée et ses exercices ; un exercice refusé par la vérification est laissé de côté */
+    ajouterPartie(fi) {
+      const deja = !!(COACH.parties || []).find(p => p.id === fi.partie.id);
+      let exos = fi.exos.slice();
+      const poser = d => {
+        d.parties = (d.parties || []).filter(p => p.id !== fi.partie.id).concat(fi.partie);
+        d.exercices = (d.exercices || []).filter(x => x.partie !== fi.partie.id).concat(exos);
+      };
+      const essai = JSON.parse(JSON.stringify(D.actuel || { format: DOSSIER_FORMAT, version: 1, maj: isoJour() }));
+      essai.maj = isoJour(); poser(essai);
+      const fautifs = checkDossier(essai).filter(m => /^exercice /.test(m)).map(m => m.split(' ')[1]);
+      exos = exos.filter(x => !fautifs.includes(x.id));
+      const n = exos.length;
+      return D.modifier(poser, (deja ? 'Partie mise à jour dans le carnet' : 'Partie ajoutée au carnet') + (n ? ` (${n} exercice${n > 1 ? 's' : ''})` : ''), fi.eleve);
     },
     retirer() {
       const avant = importe; if (!avant) return;
