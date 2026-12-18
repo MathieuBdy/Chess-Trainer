@@ -61,6 +61,7 @@ const STOCKAGE = (() => {
   addEventListener('pagehide', () => envoyer(true));
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') envoyer(true); });
   if (sale) planifier();
+  setInterval(() => fetch('/api/vie').catch(() => {}), 15000);   // l'application sait ainsi que la fenêtre est ouverte
 
   return {
     actif: true,

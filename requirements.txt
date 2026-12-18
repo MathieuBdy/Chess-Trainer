@@ -1,1 +1,2 @@
-pywebview>=5.3
+# Aucune dépendance : le programme n'utilise que la bibliothèque standard de Python.
+# La fenêtre est ouverte avec Microsoft Edge (ou Chrome) en mode application.

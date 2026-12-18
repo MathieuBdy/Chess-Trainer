@@ -2,7 +2,8 @@
 
 Le programme :
   1. sert la page web du dossier « app » sur http://127.0.0.1 (serveur local, invisible du réseau) ;
-  2. l'ouvre dans une fenêtre (pywebview, moteur Edge WebView2 sous Windows) ;
+  2. l'ouvre dans une fenêtre de Microsoft Edge en mode application (sans barre d'adresse ni onglets),
+     ou de Chrome à défaut ; sinon dans le navigateur par défaut ;
   3. enregistre la progression dans un fichier JSON du dossier Documents, à chaque changement,
      avec une copie datée par jour (les 14 dernières sont gardées).
 
@@ -84,7 +85,7 @@ def dossier_documents() -> Path:
 
 
 def dossier_systeme() -> Path:
-    """Données techniques de la fenêtre (cache du navigateur intégré), hors du dossier Documents."""
+    """Données techniques de la fenêtre (profil Edge dédié, caches), hors du dossier Documents."""
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     elif sys.platform == "darwin":
@@ -207,6 +208,9 @@ def fabriquer_gestionnaire(racine: Path, prog: Progression, jeton: str):
                     "info": {"fichier": str(prog.fichier), "dossier": str(prog.dossier),
                              "copies_nom": COPIES, "copies_max": COPIES_MAX},
                 })
+            if self.path.split("?")[0] == "/api/vie":
+                VIE["derniere"] = time.monotonic()
+                return self.repondre(200, {"ok": True})
             if self.path.split("?")[0] == "/api/ping":
                 return self.repondre(200, {"application": APPLICATION, "version": VERSION})
             return super().do_GET()
@@ -280,6 +284,32 @@ def demarrer_serveur(racine: Path, prog: Progression, port: int):
 
 # ----------------------------------------------------------------------------- lancement
 
+VIE = {"derniere": time.monotonic()}     # dernier signal de vie reçu de la page
+
+
+def trouver_navigateur_app() -> str | None:
+    """Microsoft Edge (toujours présent sur Windows 10 et 11), sinon Chrome ou Chromium.
+    Ils ouvrent la page « en mode application » : une fenêtre sans barre d'adresse ni onglets."""
+    candidats: list[Path] = []
+    if sys.platform == "win32":
+        for var in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            base = os.environ.get(var)
+            if base:
+                candidats += [Path(base) / "Microsoft/Edge/Application/msedge.exe",
+                              Path(base) / "Google/Chrome/Application/chrome.exe"]
+    elif sys.platform == "darwin":
+        candidats += [Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+                      Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")]
+    for c in candidats:
+        if c.is_file():
+            return str(c)
+    for nom in ("msedge", "microsoft-edge", "google-chrome", "chromium", "chromium-browser"):
+        trouve = shutil.which(nom)
+        if trouve:
+            return trouve
+    return None
+
+
 def message(texte: str) -> None:
     """Message visible même sans console (programme compilé en mode fenêtre)."""
     if sys.platform == "win32":
@@ -328,11 +358,9 @@ def main(argv=None) -> int:
             pass
         return 0
 
-    try:
-        if a.navigateur:
-            raise ImportError
-        import webview  # pywebview
-    except ImportError:
+    navigateur = None if a.navigateur else trouver_navigateur_app()
+    if not navigateur:
+        # Pas d'Edge ni de Chrome : on ouvre le navigateur par défaut et on garde le serveur actif.
         webbrowser.open(url)
         print(f"{NOM} : {url}  (Ctrl+C pour arrêter)")
         try:
@@ -341,15 +369,23 @@ def main(argv=None) -> int:
             pass
         return 0
 
-    try:
-        webview.settings["ALLOW_DOWNLOADS"] = True
-    except Exception:
-        pass
-    webview.create_window(NOM, url, width=1320, height=900, min_size=(900, 640), text_select=True)
-    webview.start(private_mode=False, storage_path=str(systeme / "fenetre"))
+    profil = systeme / "fenetre"
+    logging.info("fenêtre : %s", navigateur)
+    debut = time.monotonic()
+    proc = subprocess.Popen([
+        navigateur, f"--app={url}", f"--user-data-dir={profil}",
+        "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+        "--window-size=1320,900",
+    ])
+    proc.wait()
+    # Normalement, la fenêtre fermée = le processus terminé. Par prudence, si le navigateur a rendu
+    # la main tout de suite (fenêtre confiée à un autre processus), on attend que la page ne se
+    # manifeste plus (elle envoie un signal de vie toutes les 15 s).
+    if time.monotonic() - debut < 5:
+        while time.monotonic() - VIE["derniere"] < 45:
+            time.sleep(5)
     serveur.shutdown()
     return 0
-
 
 if __name__ == "__main__":
     try:

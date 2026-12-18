@@ -21,7 +21,7 @@ Il existe en deux versions, avec le même code (dossier `app/`) :
 
 Au premier lancement, Windows peut afficher **« Windows a protégé votre ordinateur »**, parce que le programme n'est pas signé. Il faut cliquer sur **Informations complémentaires**, puis sur **Exécuter quand même**.
 
-La fenêtre utilise le moteur **Microsoft Edge WebView2**, déjà présent sur Windows 10 et 11 à jour. S'il manque, la page de téléchargement de Microsoft l'installe en une minute : <https://developer.microsoft.com/microsoft-edge/webview2/>.
+La fenêtre est ouverte avec **Microsoft Edge en mode application** (sans barre d'adresse ni onglets), présent sur tous les Windows 10 et 11. À défaut, le programme utilise Chrome, sinon le navigateur par défaut.
 
 ### Où est ma progression ?
 
@@ -38,16 +38,15 @@ Si le dossier Documents est synchronisé par OneDrive, ce qui est souvent le cas
 
 On peut aussi définir la variable d'environnement `PROGRAMME_ECHECS_DONNEES`.
 
-Les données techniques de la fenêtre (cache du moteur Maia, journal d'erreurs `journal.txt`) sont dans `%LOCALAPPDATA%\ProgrammeEchecs`. Elles peuvent être effacées sans perte de progression.
+Les données techniques de la fenêtre (profil Edge dédié, cache du moteur Maia, journal d'erreurs `journal.txt`) sont dans `%LOCALAPPDATA%\ProgrammeEchecs`. Elles peuvent être effacées sans perte de progression.
 
 ### Lancer sans compiler (Python installé)
 
-Il faut avoir installé Python 3.10 ou plus récent (<https://www.python.org>, cocher « Add python.exe to PATH »). Il suffit ensuite de double-cliquer sur **`lancer.bat`**. La première fois, il installe pywebview dans un dossier `.venv`.
+Il faut avoir installé Python 3.10 ou plus récent (<https://www.python.org>, cocher « Add python.exe to PATH »). Il suffit ensuite de double-cliquer sur **`lancer.bat`**. Aucune bibliothèque n'est à installer.
 
 En ligne de commande :
 
 ```
-python -m pip install -r requirements.txt
 python programme_echecs.py                 # fenêtre de l'application
 python programme_echecs.py --navigateur    # dans le navigateur par défaut
 ```
@@ -72,9 +71,9 @@ Pour la mettre en ligne avec GitHub Pages (dépôt public), il faudra ajouter un
 
 ## Comment ça marche
 
-- `programme_echecs.py` sert le dossier `app/` sur `http://127.0.0.1:8765`, visible uniquement depuis l'ordinateur, puis l'ouvre dans une fenêtre pywebview.
+- `programme_echecs.py` sert le dossier `app/` sur `http://127.0.0.1:8765`, visible uniquement depuis l'ordinateur, puis l'ouvre dans une fenêtre Edge en mode application, avec un profil dédié. Le programme s'arrête quand la fenêtre est fermée.
 - `app/js/stockage.js` est chargé avant les autres scripts :
-  - au démarrage, il remplit le stockage du navigateur intégré à partir de `progression.json` ;
+  - au démarrage, il remplit le stockage de la fenêtre à partir de `progression.json` ;
   - ensuite, il renvoie chaque modification au programme, qui réécrit le fichier de façon atomique.
 - Hors de l'application (navigateur, GitHub Pages, claude.ai), ce script ne fait rien.
 - L'API locale n'accepte que des requêtes adressées à `127.0.0.1` et portant un jeton tiré au hasard à chaque lancement. Un site web ouvert ailleurs ne peut donc pas modifier la progression.
