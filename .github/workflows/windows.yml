@@ -1,0 +1,55 @@
+# Compile l'application Windows sur les serveurs de GitHub.
+# - À la main : onglet Actions > « Application Windows » > Run workflow ; le .zip est dans les « Artifacts » de l'exécution.
+# - Automatiquement en publiant une étiquette de version (ex. git tag v1.0.0 && git push --tags) :
+#   le .zip est alors joint à une « Release » du dépôt.
+name: Application Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Dépendances
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Test rapide du serveur local
+        shell: pwsh
+        run: |
+          $p = Start-Process python -ArgumentList 'programme_echecs.py','--sans-fenetre','--donnees','test-donnees' -PassThru
+          Start-Sleep -Seconds 4
+          $ping = Invoke-RestMethod http://127.0.0.1:8765/api/ping
+          $js = Invoke-WebRequest http://127.0.0.1:8765/js/app.js -UseBasicParsing
+          Stop-Process $p
+          if ($ping.application -ne 'programme-echecs') { throw 'le serveur ne répond pas' }
+          if ($js.Headers['Content-Type'] -notlike 'text/javascript*') { throw "type MIME incorrect : $($js.Headers['Content-Type'])" }
+
+      - name: Compilation
+        run: python -m PyInstaller --noconfirm --clean programme_echecs.spec
+
+      - name: Archive
+        shell: pwsh
+        run: Compress-Archive -Path dist/ProgrammeEchecs -DestinationPath ProgrammeEchecs-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProgrammeEchecs-windows
+          path: ProgrammeEchecs-windows.zip
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ProgrammeEchecs-windows.zip

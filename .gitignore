@@ -1,0 +1,9 @@
+# Environnement Python et fichiers de compilation
+.venv/
+__pycache__/
+build/
+dist/
+*.pyc
+# Données de test
+test-donnees/
+app/dossier.json

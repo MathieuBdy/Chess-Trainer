@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Programme d'échecs</title>
+<meta name="claude:search" content="Programme d'entraînement aux échecs avec un menu principal : échiquier d'analyse avec Stockfish, partie contre l'ordinateur (Stockfish ou Maia, un moteur au jeu humain), entraînement aux ouvertures (Londres, Caro-Kann, Est-Indienne), leçons de tactique, mats et finales, exercices et carnet de coaching, et une page de sauvegarde et restauration de la progression dans un fichier. On importe un PGN, on rejoue, commente et dessine des flèches, ou on joue contre le moteur réglable. Plateau vert et crème de tournoi, menu de tuiles illustrées.">
+<!-- Bibliothèques servies avec la page (vendor/), pour fonctionner hors ligne. Voir vendor/LICENCES.md.
+     Maia (modules ES) : chargée seulement si Maia est choisie comme adversaire. -->
+<script type="importmap">
+{ "imports": {
+  "onnxruntime-web": "./vendor/lib/onnxruntime-web/ort.wasm.bundle.min.js",
+  "chess.js": "./vendor/lib/chess.js/chess.js"
+} }
+</script>
+<link rel="stylesheet" id="pcss" href="vendor/lib/chessground/chessground.cburnett.css">
+<link rel="stylesheet" href="vendor/fonts/polices.css">
+<style>
+/* VOICE everyday : un club d'échecs calme et précis, sans décor inutile
+   IDEA le plateau de tournoi en vinyle vert et crème, avec sa feuille de notation
+   PICTURE accueil : le camp blanc rangé sur deux rangées ; modules : l'échiquier lui-même, grand
+   COLOUR fond blanc (nuit : vert très sombre), bandeau vert profond, cases #eeeed2 / #769656, flèches moteur bleues
+   TYPE Barlow 700 pour les titres, Barlow pour le texte et la notation
+   LAYOUT accueil : bandeau titre + camp blanc, puis grille de tuiles ; modules : plateau à gauche, panneaux à droite, empilés sous 900px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141814);--ink:light-dark(#1b211a,#e7ebe3);--mute:light-dark(#5b6558,#9ba697);--line:light-dark(#dde2d8,#2d342c);--panel:light-dark(#f3f5f0,#1c221b);--acc:light-dark(#2f6b1f,#93cf73);--accbg:light-dark(#dcebd2,#2a3d22);--deep:#22341b;--sql:#eeeed2;--sqd:#769656;--eng:#2b6fd6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:700;letter-spacing:-.02em;line-height:1.05;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ================= ACCUEIL ================= -->
+<style>
+.hero{background:var(--deep);color:#f2f5ee;padding:clamp(24px,4vw,48px) max(4vw,16px);display:grid;gap:24px;align-items:center;grid-template-columns:minmax(0,1fr)}
+@media(min-width:820px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr)}}
+.hero h1{font-size:clamp(36px,5vw,52px)}
+.hero p{margin:10px 0 0;color:#c9d6c0;font-size:17px;max-width:34em}
+.resume{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.resume a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;border-radius:8px;background:#eeeed2;color:#1b211a;text-decoration:none;font-weight:600}
+.resume a:hover{background:#fff}
+.resume small{font-weight:500;color:#4d5a47}
+.camp{width:100%;aspect-ratio:4/1;border-radius:6px;overflow:hidden;box-shadow:0 10px 30px -12px rgba(0,0,0,.6)}
+.camp svg{display:block;width:100%;height:100%}
+.tiles{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));padding:clamp(20px,3vw,36px) max(4vw,16px) 40px;max-width:1240px}
+.tile{display:grid;grid-template-columns:clamp(120px,40%,180px) minmax(0,1fr);gap:14px;align-items:start;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:inherit;text-decoration:none;position:relative}
+a.tile:hover{border-color:var(--acc);box-shadow:0 6px 18px -10px rgba(0,0,0,.35)}
+.tile svg{width:100%;aspect-ratio:1;display:block;border-radius:14px}
+.tile h3{font-size:21px;margin:2px 0 6px}
+.tile p{margin:0;font-size:15px;color:var(--mute)}
+.chip{display:inline-block;margin-top:10px;font-size:13px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--accbg);color:var(--acc)}
+.chip.soon{background:transparent;border:1px solid var(--line);color:var(--mute)}
+div.tile{opacity:.92}
+.foot{padding:0 max(4vw,16px) 32px;color:var(--mute);font-size:14px;max-width:1240px}
+</style>
+<section class="view" id="v-accueil" aria-label="Menu principal">
+  <header class="hero">
+    <div>
+      <h1>Programme d'échecs</h1>
+      <p>Analyser ses parties, jouer contre l'ordinateur, puis travailler ses ouvertures et ses points faibles.</p>
+      <div class="resume" id="resume"></div>
+    </div>
+    <div class="camp"><svg id="campSvg" viewBox="0 0 800 200" aria-hidden="true"></svg></div>
+  </header>
+  <nav class="tiles" aria-label="Modules">
+    <a class="tile" id="tAnalyse" href="#analyse"><svg id="t-analyse" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Échiquier d'analyse</h3><p>Importe une partie, rejoue-la, commente-la et vérifie tes idées avec Stockfish.</p><span class="chip" id="c-analyse">Outil</span></div></a>
+    <a class="tile" href="#jouer"><svg id="t-jouer" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Jouer contre l'ordinateur</h3><p>Stockfish en 8 niveaux, ou Maia, qui joue comme un humain de 600 à 1800 Elo. Les dessins s'effacent dès que tu touches une pièce. Analyse en un clic.</p><span class="chip" id="c-jouer">Outil</span></div></a>
+    <a class="tile" href="#ouvertures"><svg id="t-ouvertures" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Entraînement aux ouvertures</h3><p>Londres, Caro-Kann, Est-Indienne : découvre chaque ligne coup par coup, puis rejoue-la de mémoire.</p><span class="chip" id="c-ouvertures"></span></div></a>
+    <a class="tile" href="#lecons"><svg id="t-lecons" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Leçons</h3><p>Tactique, mats types, finales contre Stockfish, plans de tes ouvertures. Toutes accessibles.</p><span class="chip" id="c-lecons"></span></div></a>
+    <a class="tile" href="#exercices"><svg id="t-exercices" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Exercices</h3><p>« Pièce en sécurité ? » pour le réflexe de vérification, et les positions clés de tes parties.</p><span class="chip" id="c-exercices"></span></div></a>
+    <a class="tile" href="#coaching"><svg id="t-coaching" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Coaching</h3><p>Tes parties analysées, tes erreurs récurrentes, tes points forts et les priorités du moment.</p><span class="chip" id="c-coaching"></span></div></a>
+  </nav>
+  <style>
+  .svbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:0 max(4vw,16px) 24px;max-width:1240px;margin-top:-16px}
+  .svbar a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:inherit;text-decoration:none;font-weight:600}
+  .svbar a:hover,.svbar a:focus-visible{border-color:var(--acc)}
+  .svbar a svg{width:20px;height:20px;flex:none}
+  .svbar span{font-size:14px;color:var(--mute)}.svbar span.ko{color:#b3261e;font-weight:600}
+  </style>
+  <div class="svbar">
+    <a href="#sauvegarde"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Sauvegarde et restauration</a>
+    <span id="svAcc"></span>
+  </div>
+  <p class="foot">Moteur : Stockfish 19 (version web « lite » de stockfish.js, licence GPL-3.0), chargé à la première utilisation ; Stockfish 10 en secours. Ta progression (leçons, ouvertures, exercices) est enregistrée dans ce navigateur : sauvegarde-la de temps en temps dans un fichier.</p>
+</section>
+
+<!-- ================= STYLES COMMUNS DES MODULES ================= -->
+<style>
+.mbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:14px max(3vw,16px) 10px}
+.mbar a.back{display:inline-flex;align-items:center;min-height:44px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:inherit;text-decoration:none;font-weight:600}
+.mbar a.back:hover{border-color:var(--acc)}
+.mbar h1{font-size:clamp(26px,3.4vw,36px)}
+.mbar p{margin:0;color:var(--mute);font-size:15px;margin-left:auto}
+.atool{padding:0 max(3vw,16px) 14px;max-width:1240px;gap:8px}.atool #aOut{display:none;flex-basis:100%}
+.rmom{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:15px;line-height:1.5}.rmom p{margin:0 0 6px}.rmom .rcl{display:block;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
+.rmom .row{margin-top:8px}.rmom.vide{color:var(--mute)}
+.app{display:grid;gap:20px 28px;padding:0 max(3vw,16px) 32px;grid-template-columns:minmax(0,1fr);max-width:1240px}
+@media(min-width:900px){.app{grid-template-columns:minmax(0,min(640px,calc(100svh - 150px))) minmax(320px,1fr)}}
+.col{display:flex;flex-direction:column;gap:18px}
+@media(max-width:899px){.col{display:contents}.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}}
+.boardcol{display:flex;flex-direction:column;gap:8px}
+.pl{display:flex;align-items:center;gap:10px;font-weight:600;min-height:30px}
+.pl .dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--ink);flex:none}
+.pl .dot.w{background:#fff}.pl .dot.b{background:#222}
+.pl .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl .elo{color:var(--mute);font-weight:500;flex:none}
+.pl .caps{display:flex;align-items:center;gap:5px;flex:none;margin-left:2px}
+.pl .cg{display:flex}
+.pl .cg>*{width:20px;height:20px;flex:none}
+.pl .cg>*+*{margin-left:-11px}
+.pl .caps .gly{font:19px/20px "Noto Sans Symbols 2","Segoe UI Symbol",serif;color:#1f1f1f;text-align:center}
+.pl .adv{font-variant-numeric:tabular-nums;color:var(--mute);font-weight:600;flex:none;margin-left:-4px;font-size:.92em}
+@media (max-width:480px){.pl{gap:7px}.pl .cg>*{width:17px;height:17px}.pl .cg>*+*{margin-left:-10px}.pl .caps{gap:3px}.pl .caps .gly{font-size:16px;line-height:17px}}
+.pl.turn .dot{box-shadow:0 0 0 3px var(--acc)}
+.brow{display:flex;gap:6px}
+.evbar{width:30px;flex:none;border-radius:4px;overflow:hidden;background:#3a3a3a;position:relative;display:flex;flex-direction:column;box-shadow:0 1px 0 rgba(0,0,0,.15),0 6px 18px -8px rgba(0,0,0,.35)}
+.evbar.flip{flex-direction:column-reverse}
+.evbar .evb{background:#403d39;flex:0 0 50%;transition:flex-basis .45s ease}
+.evbar .evw{background:#f4f4f0;flex:1}
+.evbar::after{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:rgba(214,72,40,.75);pointer-events:none}
+.evbar .evl{position:absolute;left:0;right:0;padding:5px 0;text-align:center;font:700 12px/1 Barlow,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;pointer-events:none;z-index:1}
+.evbar .evl.top{top:0}.evbar .evl.bot{bottom:0}
+.evbar .evl.w{color:#403d39}.evbar .evl.b{color:#f4f4f0}
+@media (max-width:480px){.evbar{width:24px}.evbar .evl{font-size:10px}}
+.evtxt{font-size:15px;font-weight:600;color:var(--mute)}
+.wrap{position:relative;flex:1;aspect-ratio:1;border-radius:4px;overflow:hidden;box-shadow:0 1px 0 rgba(0,0,0,.15),0 6px 18px -8px rgba(0,0,0,.35)}
+.bd{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;display:block}
+.pc{font-family:"Noto Sans Symbols 2","Segoe UI Symbol","Apple Symbols","DejaVu Sans",serif;font-size:80px;paint-order:stroke;stroke-linejoin:round}
+.pw{fill:#fff;stroke:#1d1d1d;stroke-width:3.4px}
+.pb{fill:#1f1f1f;stroke:#1f1f1f;stroke-width:2px}
+.pd{fill:#ececec;stroke:none}
+.co{font:600 15px Barlow,sans-serif}
+.probe{position:absolute;visibility:hidden;width:0;height:0;overflow:hidden}
+.promo{position:absolute;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:20px}
+.promo.on{display:flex}
+.promo button{width:min(19%,96px);aspect-ratio:1;border-radius:8px;border:0;background:#eeeed2;padding:4px}
+.promo button.dk{background:#769656}
+.promo img{width:100%;height:100%;display:block}
+.promo .gly{font:min(11vw,64px)/1 "Noto Sans Symbols 2","Segoe UI Symbol",serif;color:#1f1f1f}
+.promo .x{width:auto;aspect-ratio:auto;padding:10px 16px;font:600 16px Barlow,sans-serif;background:#fff}
+.nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.nav button,.btn{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 12px;font-weight:600}
+.nav button{font-size:20px;line-height:1}
+.nav button:hover,.btn:hover{border-color:var(--acc)}
+.btn.main{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.btn[aria-pressed=true]{background:var(--accbg);border-color:var(--acc);color:var(--acc)}
+.btn:disabled,.nav button:disabled{opacity:.45;cursor:default}
+.pvbox{border:2px solid var(--eng);border-radius:10px;padding:8px 10px 10px;background:color-mix(in srgb,var(--eng) 8%,var(--bg));display:flex;flex-direction:column;gap:6px}
+.pvhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:15px}
+.pvhead b{color:var(--eng)}
+.pvsc{font-weight:700;font-variant-numeric:tabular-nums}
+.pvnote{color:var(--mute);font-size:14px;margin-left:auto}
+.pvline{line-height:1.8;font-size:15px}
+.pvline .v{font-weight:600}
+.pvline .v.on{background:var(--eng);color:#fff}
+.pvbtns{display:flex;flex-wrap:wrap;gap:6px}
+.pvbtns .btn.main{background:var(--eng);border-color:var(--eng);color:#fff}
+.status{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:15px;color:var(--mute)}
+.status b{color:var(--ink)}
+.status .alert{color:#c0392b}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{font-size:19px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.card h2 small{font-size:14px;font-weight:500;color:var(--mute);letter-spacing:0;text-align:right}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hint{font-size:14px;color:var(--mute);margin:8px 0 0}
+textarea{width:100%;min-height:78px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 10px;font-size:16px;resize:vertical}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:14px;color:var(--mute);font-weight:600}
+input[type=text],select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:6px 10px;font-size:16px;width:100%}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:8px}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
+.err{color:#c0392b;font-size:15px;margin:6px 0 0}
+.omsg:empty{display:none}.omsg{margin-top:10px;font-size:15px;line-height:1.5}.omsg p{margin:0 0 8px}.omsg ol{margin:0 0 8px 1.2em;padding:0}.omsg li{margin:0 0 8px}.omsg .row{margin-top:6px}
+.olist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}.olist:empty{display:none}
+.olist button{display:block;width:100%;text-align:left;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit;cursor:pointer}
+.olist button:hover:not(:disabled){border-color:var(--mute)}.olist button:disabled{cursor:default;opacity:.7}.olist button[aria-current=true]{border-color:var(--acc);background:var(--accbg)}
+.rform{display:flex;flex-wrap:wrap;gap:8px 12px;margin:8px 0}.rform .f{flex:1 1 9em}
+.rprog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:10px}.rprog i{display:block;height:100%;width:0;background:var(--eng);transition:width .2s}
+.rg{position:relative;height:88px;margin:10px 0 0;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:crosshair;touch-action:manipulation}
+.rg svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.rgm{position:absolute;top:0;bottom:0;width:22px;margin-left:-11px;padding:0;border:0;background:none;cursor:pointer}
+.rgm::before{content:'';position:absolute;left:10px;top:0;bottom:0;width:2px;background:#e0443a}
+.rgm:hover::before,.rgm:focus-visible::before{left:9px;width:4px}.rgm:focus-visible{outline:2px solid #2b6fd6;outline-offset:-2px}
+.rgcur{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#2b6fd6;pointer-events:none}
+.rgdot{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#2b6fd6;border:2px solid #fff;box-shadow:0 0 0 1px #2b6fd6;pointer-events:none}
+.rghov{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #b0aaa3;pointer-events:none}
+.rgtip{position:absolute;top:4px;transform:translateX(-50%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:12px;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums}
+.rgax{position:relative;height:18px;margin:2px 0 4px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}.rgax span{position:absolute;top:0;transform:translateX(-50%)}
+.rnote{font-size:13px;color:var(--mute);margin:0 0 10px}
+#rBody h3{font-size:16px;margin:14px 0 4px}
+.rbilan{margin:10px 0 0;padding:10px 12px;border-left:3px solid var(--acc);background:var(--bg);border-radius:0 8px 8px 0;font-size:15px;line-height:1.5}.rbilan p{margin:0 0 6px}.rbilan p:last-child{margin:0}
+.olist .rtxt{display:block;font-size:14px;margin-top:4px;line-height:1.45}.olist .rcl{display:block;font-size:14px;margin-top:6px;line-height:1.45;padding-top:6px;border-top:1px dashed var(--line)}
+.olist small{display:block;color:var(--mute);font-size:13px;margin-top:2px}.olist .gagne{color:var(--acc)}.olist .perdu{color:#c0392b}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;display:none;gap:12px;align-items:center;font-weight:600;z-index:9;max-width:calc(100vw - 32px)}
+.toast.on{display:flex}
+.toast button{background:none;border:1px solid currentColor;color:inherit;border-radius:6px;padding:4px 10px;font-weight:700}
+/* moteur */
+.eng-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.evbig{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;min-width:3.6em}
+.elines{margin-top:8px;display:flex;flex-direction:column;gap:4px}
+.eline{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:8px;align-items:baseline;padding:5px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line);font-size:15px}
+.eline .sc{font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.eline .mv{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.eline .v{cursor:pointer;padding:1px 2px;border-radius:3px}
+.eline .v:hover{background:var(--accbg)}
+.eng-msg{font-size:15px;color:var(--mute);margin:6px 0 0}
+</style>
+
+<!-- ================= ANALYSE ================= -->
+<style>
+.sheet{position:relative;max-height:min(52vh,460px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.ml{display:grid;grid-template-columns:2.8em minmax(0,1fr) minmax(0,1fr);font-variant-numeric:tabular-nums}
+.ml .n{padding:5px 8px;color:var(--mute);background:var(--panel);text-align:right;font-size:15px}
+.ml .m{padding:5px 10px;cursor:pointer;font-weight:600;display:flex;align-items:baseline;gap:6px}
+.ev{margin-left:auto;font-size:13px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ev.part{font-weight:400;opacity:.7}
+.v .ev{margin-left:4px;font-size:12px}
+.on .ev{color:inherit;opacity:.85}
+.ml .m:hover{background:var(--accbg)}
+.ml .m.on,.v.on{background:var(--acc);color:var(--bg)}
+.ml .m.empty{color:var(--mute);cursor:default;font-weight:400}
+.ml .m.empty:hover{background:none}
+.blk{grid-column:1/-1;padding:6px 12px 8px;border-block:1px solid var(--line);font-size:15px;background:color-mix(in srgb,var(--panel) 50%,var(--bg))}
+.blk .cmt{margin:2px 0;color:var(--ink)}
+.var{margin:3px 0;color:var(--mute);line-height:1.7}
+.var .var{margin-left:14px}
+.v{cursor:pointer;padding:1px 3px;border-radius:3px;color:var(--ink);white-space:nowrap}
+.v:hover{background:var(--accbg)}
+.cmt{color:var(--mute);font-style:italic}
+.ng{font-weight:700}
+.ng.good{color:#1e8a3a}.ng.bad{color:#d06a00}.ng.blun{color:#c0392b}.ng.int{color:#2f7fbf}
+.on .ng{color:inherit}
+.empty-sheet{padding:18px;color:var(--mute);font-size:15px}
+.pre{grid-column:1/-1}
+.nags button{min-width:44px}
+.sw{width:44px;height:44px;border-radius:50%;border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
+.sw[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+#aOut{display:none;margin-top:8px;font-family:ui-monospace,monospace;font-size:13px}
+</style>
+<section class="view" id="v-partie" aria-label="Choisir une partie" hidden>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Choisir une partie</h1><p>Tes parties en ligne, un PGN à coller, ou la partie en cours</p></div>
+  <main class="app">
+    <div class="col">
+      <div class="card o2" id="aOnline">
+        <h2>Mes parties en ligne</h2>
+        <div class="grid2">
+          <label class="f" for="oSite">Site<select id="oSite"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select></label>
+          <label class="f" for="oUser">Pseudo<input type="text" id="oUser" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ton pseudo"></label>
+        </div>
+        <div class="row" style="margin-top:8px"><button class="btn main" id="oGo">Voir mes dernières parties</button></div>
+        <div id="oMsg" class="omsg" aria-live="polite"></div>
+        <ol id="oList" class="olist" aria-label="Parties à analyser"></ol>
+        <div class="row"><button class="btn" id="oMore" hidden>Afficher plus</button></div>
+      </div>
+      <div class="card o3">
+        <h2>Importer</h2>
+        <label class="f" for="aImp">Colle un PGN (Chess.com, Lichess…) ou un FEN
+          <textarea id="aImp" placeholder="1. d4 d5 2. Bf4 Nf6 …"></textarea>
+        </label>
+        <p class="err" id="aErr" role="alert"></p>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" id="aLoad">Charger</button>
+          <label class="btn" for="aFile" style="display:inline-flex;align-items:center">Ouvrir un fichier .pgn<input type="file" id="aFile" accept=".pgn,.txt,text/plain" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+          <button class="btn" id="aNew">Nouvelle partie</button>
+          <button class="btn" id="aSample">Partie d'exemple</button>
+        </div>
+        <p class="hint">Sur Chess.com : Partage → PGN → Copier. Sur Lichess : Partager et exporter → PGN. Un fichier qui contient plusieurs parties s'affiche en liste dans « Mes parties en ligne ». Les horloges sont ignorées ; flèches et cercles sont conservés.</p>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card o1" id="pCours">
+        <h2>Partie en cours <small id="pInfo"></small></h2>
+        <p id="pSum"></p>
+        <p class="hint" id="pResume"></p>
+        <div class="grid2" id="pEdit" hidden>
+          <label class="f" for="hW">Blancs<input type="text" id="hW" data-h="White"></label>
+          <label class="f" for="hB">Noirs<input type="text" id="hB" data-h="Black"></label>
+          <label class="f" for="hD">Date<input type="text" id="hD" data-h="Date" placeholder="2026.12.10"></label>
+          <label class="f" for="hR">Résultat<select id="hR" data-h="Result"><option>*</option><option>1-0</option><option>0-1</option><option>1/2-1/2</option></select></label>
+        </div>
+        <div class="row" style="margin-top:12px"><a class="btn main" href="#analyse">Analyser cette partie →</a><button class="btn" id="pModif" aria-expanded="false" aria-controls="pEdit" hidden>Modifier les informations</button></div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<section class="view" id="v-analyse" aria-label="Échiquier d'analyse" hidden>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Échiquier d'analyse</h1><p id="aTitre">Rejoue, commente, vérifie avec le moteur</p></div>
+  <div class="atool row">
+    <a class="btn" href="#partie">← Choisir une partie</a>
+    <button class="btn" id="aCopyPGN">Copier le PGN</button>
+    <button class="btn" id="aCopyFEN">Copier le FEN</button>
+    <a class="btn" id="aLichess" href="https://lichess.org/analysis" target="_blank" rel="noopener">Ouvrir sur Lichess ↗</a>
+    <textarea id="aOut" readonly aria-label="Texte à copier"></textarea>
+  </div>
+  <main class="app">
+    <div class="col">
+      <section class="boardcol o1" aria-label="Échiquier">
+        <div class="pl" id="aTop"></div>
+        <div class="brow"><div class="evbar" id="aEv" role="img" aria-label="Barre d'évaluation" hidden><div class="evb" id="aEvB"></div><div class="evw"></div><span class="evl" id="aEvL"></span></div><div class="wrap"><svg id="aBd" class="bd" viewBox="0 0 800 800" role="img" aria-label="Échiquier"></svg></div></div>
+        <div class="pl" id="aBot"></div>
+        <div class="pvbox" id="aPv" hidden role="region" aria-label="Aperçu d'une ligne du moteur">
+          <div class="pvhead"><b>Ligne du moteur</b> <span class="pvsc" id="aPvSc"></span><span class="pvnote">la partie n'est pas modifiée</span></div>
+          <div class="pvline" id="aPvLine"></div>
+          <div class="pvbtns">
+            <button class="btn" id="aPvPrev" aria-label="Coup précédent de la ligne">◀</button>
+            <button class="btn" id="aPvNext" aria-label="Coup suivant de la ligne">▶</button>
+            <button class="btn main" id="aPvBack" title="Échap">↩ Revenir à la partie</button>
+            <button class="btn" id="aPvKeep">Garder comme variante</button>
+          </div>
+        </div>
+        <div class="nav">
+          <button id="aStart" title="Début (↑)" aria-label="Début">⏮</button>
+          <button id="aPrev" title="Coup précédent (←)" aria-label="Coup précédent">◀</button>
+          <button id="aNext" title="Coup suivant (→)" aria-label="Coup suivant">▶</button>
+          <button id="aEnd" title="Fin (↓)" aria-label="Fin">⏭</button>
+          <button id="aFlip" title="Retourner l'échiquier (F)" aria-label="Retourner l'échiquier">⇅</button>
+        </div>
+        <div class="status" id="aStatus"></div>
+      </section>
+      <div class="card o2" id="rTop">
+        <h2>Revue de la partie <small id="rInfo"></small></h2>
+        <div id="rTopBody"></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card o3">
+        <h2>Moteur <small id="aEngInfo">Stockfish 19</small></h2>
+        <div class="eng-top">
+          <button class="btn" id="aEngBtn" aria-pressed="false">Activer le moteur</button>
+          <span class="evbig" id="aEval"></span><span class="evtxt" id="aEvTxt"></span>
+        </div>
+        <div class="elines" id="aLines"></div>
+        <p class="eng-msg" id="aEngMsg">La barre à gauche du plateau penche du côté qui domine. Le chiffre est en pions : +1 ≈ un pion d'avance pour les Blancs, −1 pour les Noirs ; #3 = mat forcé en 3 coups. En dessous, les 3 meilleurs coups : clique sur un coup pour voir la ligne sur l'échiquier, sans modifier la partie.</p>
+      </div>
+      <div class="card o4">
+        <h2>Feuille de notation <small id="aOpening"></small></h2>
+        <div class="sheet" id="aSheet"><div class="ml" id="aMl"></div></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="aPromote" title="Faire de cette variante la ligne principale">Promouvoir la variante</button>
+          <button class="btn" id="aDelete" title="Supprimer ce coup et tout ce qui suit">Supprimer la suite</button>
+        </div>
+      </div>
+      <div class="card o5">
+        <h2>Annoter <small id="aWhere">Position de départ</small></h2>
+        <div class="row nags" id="aNags" role="group" aria-label="Symbole du coup">
+          <button class="btn" data-n="3">!!</button><button class="btn" data-n="1">!</button><button class="btn" data-n="5">!?</button><button class="btn" data-n="6">?!</button><button class="btn" data-n="2">?</button><button class="btn" data-n="4">??</button>
+        </div>
+        <label class="f" for="aCmt" style="margin-top:10px">Commentaire
+          <textarea id="aCmt" placeholder="Idée du coup, plan, erreur à retenir…"></textarea>
+        </label>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="aAnn" aria-pressed="false" title="Dessiner avec le clic gauche ou le doigt">Mode dessin</button>
+          <span class="row" id="aCols" role="group" aria-label="Couleur">
+            <button class="sw" data-c="g" style="background:#15781b" aria-label="Vert" aria-pressed="true"></button>
+            <button class="sw" data-c="r" style="background:#b52a2a" aria-label="Rouge" aria-pressed="false"></button>
+            <button class="sw" data-c="b" style="background:#1f4fb0" aria-label="Bleu" aria-pressed="false"></button>
+            <button class="sw" data-c="y" style="background:#e09400" aria-label="Jaune" aria-pressed="false"></button>
+          </span>
+          <button class="btn" id="aClear">Effacer les dessins</button>
+        </div>
+        <p class="hint">Clic droit et glisser : flèche. Clic droit sur une case : cercle. Maj = rouge, Alt = bleu, Maj+Alt = jaune. Sur mobile, active le mode dessin. Ici les dessins restent attachés au coup, même quand tu joues la suite.</p>
+      </div>
+      <div class="card o6" id="rCard" hidden>
+        <h2>Détail de la revue</h2>
+        <div id="rBody"></div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ================= JOUER ================= -->
+<style>
+.plist{max-height:min(40vh,320px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;line-height:1.9;font-variant-numeric:tabular-nums}
+.plist .n{color:var(--mute);margin-right:3px}
+.plist .m{font-weight:600;margin-right:8px;white-space:nowrap}
+.plist .m.last{background:var(--accbg);border-radius:3px;padding:1px 3px}
+#jList .m{cursor:pointer;border-radius:3px;padding:1px 3px}
+#jList .m:hover{outline:1px solid var(--acc)}
+#jList .m.view{background:var(--acc);color:var(--bg)}
+.status .rev{color:var(--acc);font-weight:700}
+.lvl{display:flex;align-items:center;gap:12px}
+.lvl input{flex:1;accent-color:var(--acc);min-height:44px}
+.lvl output{font-weight:700;font-size:22px;min-width:1.4em;text-align:center}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.seg.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.result{font-size:22px;font-weight:700;margin:4px 0 8px}
+.think{display:inline-flex;gap:4px;margin-left:6px}
+.think i{width:6px;height:6px;border-radius:50%;background:var(--acc);animation:th 1s infinite}
+.think i:nth-child(2){animation-delay:.15s}.think i:nth-child(3){animation-delay:.3s}
+@keyframes th{0%,100%{opacity:.25}50%{opacity:1}}
+</style>
+<section class="view" id="v-jouer" aria-label="Jouer contre l'ordinateur" hidden>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Jouer contre l'ordinateur</h1><p>Les dessins s'effacent dès que tu touches une pièce</p></div>
+  <main class="app">
+    <div class="col">
+      <section class="boardcol o1" aria-label="Échiquier">
+        <div class="pl" id="jTop"></div>
+        <div class="brow"><div class="wrap"><svg id="jBd" class="bd" viewBox="0 0 800 800" role="img" aria-label="Échiquier"></svg></div></div>
+        <div class="pl" id="jBot"></div>
+        <div class="nav">
+          <button id="jStart" title="Début (↑)" aria-label="Début">⏮</button>
+          <button id="jPrev" title="Coup précédent (←)" aria-label="Coup précédent">◀</button>
+          <button id="jNext" title="Coup suivant (→)" aria-label="Coup suivant">▶</button>
+          <button id="jEnd" title="Revenir à la position actuelle (↓)" aria-label="Revenir à la position actuelle">⏭</button>
+          <button id="jFlip" title="Retourner l'échiquier (F)" aria-label="Retourner l'échiquier">⇅</button>
+        </div>
+        <div class="status" id="jStatus"></div>
+      </section>
+    </div>
+    <div class="col">
+      <div class="card o2">
+        <h2>Partie en cours <small id="jInfo"></small></h2>
+        <div class="result" id="jResult" hidden></div>
+        <div class="plist" id="jList"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="jBack">Reprendre mon coup</button>
+          <button class="btn" id="jResign">Abandonner</button>
+          <button class="btn main" id="jAnalyse">Analyser cette partie</button>
+        </div>
+        <p class="eng-msg" id="jMsg"></p>
+      </div>
+      <div class="card o3">
+        <h2>Nouvelle partie</h2>
+        <p class="f" style="margin:0 0 4px;font-size:14px;color:var(--mute);font-weight:600">Je joue avec</p>
+        <div class="seg" id="jColor" role="group" aria-label="Couleur">
+          <button class="btn" data-c="w" aria-pressed="true">Les Blancs</button>
+          <button class="btn" data-c="b" aria-pressed="false">Les Noirs</button>
+          <button class="btn" data-c="r" aria-pressed="false">Au hasard</button>
+        </div>
+        <p class="f" style="margin:12px 0 4px;font-size:14px;color:var(--mute);font-weight:600">Adversaire</p>
+        <div class="seg two" id="jEng" role="group" aria-label="Adversaire">
+          <button class="btn" data-e="sf" aria-pressed="true">Stockfish</button>
+          <button class="btn" data-e="maia" aria-pressed="false">Maia (humain)</button>
+        </div>
+        <label class="f" for="jLvl" id="jLvlLab" style="margin-top:12px">Niveau de Stockfish</label>
+        <div class="lvl"><input type="range" id="jLvl" min="1" max="8" value="3"><output id="jLvlOut" for="jLvl">3</output></div>
+        <p class="hint" id="jLvlTxt" style="margin-top:2px"></p>
+        <div class="row" style="margin-top:10px"><button class="btn main" id="jNew">Commencer</button></div>
+      </div>
+    </div>
+  </main>
+</section>
+
+
+<!-- ================= STYLES DES MODULES D'ENTRAÎNEMENT ================= -->
+<style>
+.seg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.seg3 .btn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;padding:8px 10px}
+.seg3 .btn small{font-weight:500;color:var(--mute);font-size:13px}
+.seg3 .btn[aria-pressed=true] small{color:var(--acc)}
+.lines{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.lrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.lrow.cur{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
+.lrow b{font-weight:600;font-size:15px}
+.dots{display:inline-flex;gap:3px;margin-left:8px;vertical-align:middle}
+.dots i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.dots i.on{background:var(--acc)}
+.lrow .row .btn{min-height:40px;padding:4px 10px;font-size:15px}
+.expl{font-size:17px;line-height:1.5;margin:4px 0 8px;min-height:3em}
+.expl .mvname{font-weight:700}
+.fb{display:inline-block;font-weight:700;border-radius:6px;padding:3px 10px;margin-bottom:6px;font-size:15px}
+.fb.ok,.fb.done{background:#dff1d8;color:#1d6b14}.fb.ko{background:#fbe0dc;color:#a42a1d}.fb.todo,.fb.info,.fb.wait{background:var(--accbg);color:var(--acc)}
+:root[data-theme=dark] .fb.ok,:root[data-theme=dark] .fb.done{background:#244a1c;color:#b8eba3}
+:root[data-theme=dark] .fb.ko{background:#4d211b;color:#ffb4a8}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .fb.ok,:root:not([data-theme=light]) .fb.done{background:#244a1c;color:#b8eba3}:root:not([data-theme=light]) .fb.ko{background:#4d211b;color:#ffb4a8}}
+.mline{font-size:15px;line-height:1.9;color:var(--mute)}
+.mline .v.on{background:var(--acc);color:var(--bg)}
+.mline .fut{opacity:.45}
+.opts{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.opts .btn{text-align:left;font-weight:500}
+.opts .btn.good{background:#dff1d8;border-color:#1e8a3a;color:#1d6b14}
+.opts .btn.bad{background:#fbe0dc;border-color:#c0392b;color:#a42a1d}
+.stepbar{display:flex;gap:4px;margin:4px 0 10px}
+.stepbar i{flex:1;height:6px;border-radius:3px;background:var(--line)}
+.stepbar i.ok{background:var(--acc)}
+.stepbar i.cur{outline:2px solid var(--ink);outline-offset:1px}
+.cat{padding:0 max(3vw,16px) 36px;max-width:1240px}
+.cat h2{font-size:22px;margin:22px 0 10px}
+.cat .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+.lcard{display:flex;flex-direction:column;gap:4px;text-align:left;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);min-height:44px}
+.lcard:hover{border-color:var(--acc)}
+.lcard b{font-size:17px}
+.lcard span{color:var(--mute);font-size:15px}
+.lcard em{font-style:normal;font-size:13px;font-weight:600;color:var(--acc)}
+.lcard em.new{color:var(--mute)}
+.tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.score{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px;color:var(--mute)}
+.score b{color:var(--ink);font-variant-numeric:tabular-nums}
+.xlist{display:flex;flex-direction:column;gap:6px}
+.xrow{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px;font-weight:600}
+.xrow.cur{border-color:var(--acc)}
+.xrow small{color:var(--acc);font-weight:700}
+/* coaching */
+.coach{display:grid;gap:18px;padding:0 max(3vw,16px) 36px;max-width:1240px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.coach{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+.coach .col{gap:18px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0;font-size:15px}
+.kv dt{font-weight:600}
+.kv dd{margin:0;color:var(--mute)}
+.prio{display:flex;flex-direction:column;gap:12px;margin:0;padding:0;list-style:none;counter-reset:p}
+.prio li{padding:12px 14px 12px 52px;border-radius:8px;background:var(--bg);border:1px solid var(--line);position:relative;counter-increment:p}
+.prio li::before{content:counter(p);position:absolute;left:14px;top:12px;width:26px;height:26px;border-radius:50%;background:var(--acc);color:var(--bg);font-weight:700;display:grid;place-items:center}
+.prio b{display:block;font-size:17px}
+.prio p{margin:4px 0 8px;color:var(--mute);font-size:15px}
+.prio .row .btn{font-size:15px;min-height:40px}
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 2em;gap:10px;align-items:center;font-size:15px}
+.bar .tr{height:14px;border-radius:7px;background:var(--line);overflow:hidden}
+.bar .tr i{display:block;height:100%;background:#c0392b;border-radius:7px}
+.bar.good .tr i{background:var(--acc)}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:520px){.bar{grid-template-columns:minmax(0,1fr) 2em}.bar .tr{grid-column:1/-1;grid-row:2}}
+.dos p{margin:0 0 8px;line-height:1.5}
+.dos ul{margin:4px 0 8px 1.2em;font-size:15px}
+.game{padding:12px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.game h3{font-size:17px;margin-bottom:4px}
+.game p{margin:4px 0;font-size:15px;color:var(--mute)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stat{padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.stat b{display:block;font-size:26px;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat span{font-size:14px;color:var(--mute)}
+.routine{margin:0;padding-left:1.2em;font-size:15px}
+.routine li{margin:4px 0}
+</style>
+
+<!-- ================= OUVERTURES ================= -->
+<section class="view" id="v-ouvertures" aria-label="Entraînement aux ouvertures" hidden>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Ouvertures</h1><p>Découvre une ligne, puis rejoue-la de mémoire</p></div>
+  <main class="app">
+    <div class="col">
+      <section class="boardcol o1" aria-label="Échiquier">
+        <div class="brow"><div class="wrap"><svg id="oBd" class="bd" viewBox="0 0 800 800" role="img" aria-label="Échiquier"></svg></div></div>
+        <div class="status" id="oStatus"></div>
+      </section>
+    </div>
+    <div class="col">
+      <div class="card o2">
+        <h2><span id="oTitle">Choisis une ligne</span> <small id="oMode"></small></h2>
+        <div id="oFb"></div>
+        <p class="expl" id="oText"></p>
+        <div class="mline" id="oLine"></div>
+        <div class="row" style="margin-top:10px" id="oBtns"></div>
+      </div>
+      <div class="card o3">
+        <h2>Répertoire</h2>
+        <div class="seg3" id="oPick"></div>
+        <p class="hint" id="oIntro"></p>
+        <div class="row" style="margin-top:10px"><button class="btn main" id="oMix">Entraînement mélangé</button><span class="hint" style="margin:0">priorité aux lignes les moins maîtrisées</span></div>
+        <div class="lines" id="oLines"></div>
+        <p class="hint">Les points montrent ta maîtrise de chaque ligne : un point de plus à chaque ligne rejouée sans erreur ni indice, retour à un point en cas d'erreur.</p>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ================= LEÇONS ================= -->
+<section class="view" id="v-lecons" aria-label="Leçons" hidden>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Leçons</h1><p id="lSub">Toutes les leçons sont accessibles, dans l'ordre que tu veux</p></div>
+  <div class="cat" id="lCat"></div>
+  <main class="app" id="lLesson" hidden>
+    <div class="col">
+      <section class="boardcol o1" aria-label="Échiquier">
+        <div class="brow"><div class="wrap"><svg id="lBd" class="bd" viewBox="0 0 800 800" role="img" aria-label="Échiquier"></svg></div></div>
+      </section>
+    </div>
+    <div class="col">
+      <div class="card o2">
+        <h2><span id="lTitle"></span> <small id="lCount"></small></h2>
+        <div class="stepbar" id="lBar"></div>
+        <div id="lFb"></div>
+        <p class="expl" id="lText"></p>
+        <div class="opts" id="lOpts"></div>
+        <div class="row" style="margin-top:6px" id="lTools"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" id="lPrev">◀ Étape précédente</button>
+          <button class="btn main" id="lNext">Étape suivante ▶</button>
+        </div>
+      </div>
+      <div class="row o3"><button class="btn" id="lBack">← Toutes les leçons</button></div>
+    </div>
+  </main>
+</section>
+
+<!-- ================= EXERCICES ================= -->
+<section class="view" id="v-exercices" aria-label="Exercices" hidden>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Exercices</h1><p>Le réflexe de vérification, et tes propres positions</p></div>
+  <main class="app">
+    <div class="col">
+      <section class="boardcol o1" aria-label="Échiquier">
+        <div class="brow"><div class="wrap"><svg id="xBd" class="bd" viewBox="0 0 800 800" role="img" aria-label="Échiquier"></svg></div></div>
+        <div class="status" id="xStatus"></div>
+      </section>
+    </div>
+    <div class="col">
+      <div class="card o2">
+        <div class="tabs" role="group" aria-label="Type d'exercice">
+          <button class="btn" id="xTabS" aria-pressed="true">Pièce en sécurité ?</button>
+          <button class="btn" id="xTabP" aria-pressed="false">Tes positions</button>
+        </div>
+        <div id="xSafe">
+          <h2>Ce coup est-il sûr ? <small id="xWho"></small></h2>
+          <p class="expl" id="xQ">La flèche jaune montre un coup possible. Après ce coup, l'adversaire peut-il gagner du matériel ? Vérifie la case d'arrivée, ce que la pièce défendait avant de partir, et les pièces déjà mal défendues.</p>
+          <div class="row" id="xAns"><button class="btn" id="xSafeBtn">Sûr</button><button class="btn" id="xLoseBtn">Il perd du matériel</button></div>
+          <div id="xFb" style="margin-top:10px"></div>
+          <p class="expl" id="xExpl" style="min-height:0"></p>
+          <div class="row"><button class="btn main" id="xNext">Position suivante ▶</button></div>
+          <div class="score" id="xScore" style="margin-top:12px"></div>
+          <p class="hint">Raccourcis clavier : S = sûr, P = perd du matériel, Entrée = suivante. Le jugement repose sur un calcul des échanges de pièces (pas des menaces de mat). Les positions viennent de tes parties et de tes lignes d'ouverture.</p>
+        </div>
+        <div id="xPos" hidden>
+          <h2><span id="xTitle">Tes positions</span> <small id="xFrom"></small></h2>
+          <div id="xFb2"></div>
+          <p class="expl" id="xText"></p>
+          <div class="row"><button class="btn" id="xHint">Indice</button><button class="btn" id="xRetry">Recommencer</button><button class="btn main" id="xNext2">Suivante ▶</button></div>
+          <div class="xlist" id="xList" style="margin-top:12px"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ================= SAUVEGARDE ================= -->
+<section class="view" id="v-sauvegarde" aria-label="Sauvegarde et restauration" hidden>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Sauvegarde et restauration</h1><p id="svOu">Dans ce navigateur</p></div>
+  <main class="coach" style="grid-template-columns:minmax(0,760px)">
+    <div class="card" id="svCard">
+      <h2>Ta progression</h2>
+      <div id="svAuto" hidden></div>
+      <div id="svEtat"></div>
+      <div class="row">
+        <button class="btn main" id="svDl" hidden>Télécharger une sauvegarde</button>
+        <button class="btn" id="svCopy">Copier la sauvegarde</button>
+        <button class="btn" id="svImpF">Restaurer depuis un fichier</button>
+        <button class="btn" id="svImpC" aria-expanded="false">Coller une sauvegarde</button>
+      </div>
+      <input type="file" id="svFile" accept=".json,application/json" hidden>
+      <div id="svPaste" hidden style="margin-top:10px">
+        <textarea id="svTxt" aria-label="Contenu de la sauvegarde (JSON)" placeholder='{ "format": "chess-trainer-progression", "version": 1, … }'></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn main" id="svTxtOk">Lire cette sauvegarde</button></div>
+      </div>
+      <div id="svConf"></div>
+      <textarea id="svOut" readonly aria-label="Sauvegarde à copier" style="display:none;margin-top:10px"></textarea>
+      <div class="row" id="svAvantRow" hidden style="margin-top:10px"><button class="btn" id="svAvant">Revenir à l'état d'avant la restauration</button></div>
+    </div>
+    <div class="card">
+      <h2>Bon à savoir</h2>
+      <ul class="dos">
+        <li>La sauvegarde est un fichier <b>.json</b> : range-le dans un dossier synchronisé (OneDrive, Dropbox…) pour le retrouver partout.</li>
+        <li>Elle se restaure dans n'importe quelle copie de la page : ici, sur un autre navigateur, ou dans la version installée sur ton ordinateur.</li>
+        <li>Le dossier de coaching publié avec la page n'en fait pas partie : il est déjà dans la page. Seul un dossier que tu as importé toi-même est sauvegardé.</li>
+        <li>Le cache des évaluations de Stockfish n'est pas sauvegardé : il se recalcule tout seul.</li>
+      </ul>
+    </div>
+  </main>
+</section>
+
+<!-- ================= COACHING ================= -->
+<section class="view" id="v-coaching" aria-label="Coaching" hidden>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Carnet de coaching</h1><p id="cMaj"></p></div>
+  <main class="coach">
+    <div class="col" id="cCol1">
+      <div class="card cplein"><h2>Priorités du moment</h2><ol class="prio" id="cPrio"></ol></div>
+      <div class="card cplein"><h2>Parties analysées</h2><div id="cGames" class="col" style="gap:10px"></div></div>
+    </div>
+    <div class="col" id="cCol2">
+      <div class="card cplein"><h2>Où tu en es</h2><dl class="kv" id="cProfil"></dl></div>
+      <div class="card cplein"><h2>Erreurs récurrentes <small>sur les parties analysées</small></h2><div class="bars" id="cErr"></div></div>
+      <div class="card cplein"><h2>Points forts</h2><div class="bars" id="cForts"></div></div>
+      <div class="card"><h2>Ta progression ici <small>dans ce navigateur</small></h2><div class="stats" id="cStats"></div><p class="hint"><a href="#sauvegarde">Sauvegarder ou restaurer ta progression</a></p></div>
+      <div class="card cplein"><h2>Routine conseillée</h2><ol class="routine" id="cRoutine"></ol></div>
+      <div class="card" id="cDos">
+        <h2><span id="cDosT">Ton dossier de coaching</span> <small id="cDosSrc"></small></h2>
+        <div id="cDosTxt" class="dos"></div>
+        <div class="row">
+          <button class="btn" id="cImpF">Importer un fichier</button>
+          <button class="btn" id="cImpC" aria-expanded="false">Coller le contenu</button>
+          <button class="btn" id="cCopy">Copier le dossier</button>
+          <button class="btn" id="cDel">Retirer le dossier importé</button>
+        </div>
+        <input type="file" id="cFile" accept=".json,application/json" hidden>
+        <div id="cPaste" hidden style="margin-top:10px">
+          <textarea id="cImpTxt" aria-label="Contenu du dossier (JSON)" placeholder='{ "format": "chess-trainer-dossier", "version": 1, … }'></textarea>
+          <div class="row" style="margin-top:6px"><button class="btn main" id="cImpOk">Importer ce texte</button></div>
+        </div>
+        <div id="cImpErr" style="margin-top:10px"></div>
+        <textarea id="cOut" readonly aria-label="Dossier à copier" style="display:none;margin-top:10px"></textarea>
+      </div>
+    </div>
+  </main>
+</section>
+
+<div class="toast" id="toast" role="status"><span id="toastT"></span><button id="toastB" hidden>Annuler</button></div>
+
+<script src="js/stockage.js"></script>
+<script src="js/core.js"></script>
+<script src="js/board.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/maia.js"></script>
+<script src="js/trainer.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/data-openings.js"></script>
+<script src="js/data-lessons.js"></script>
+<script src="js/data-coach.js"></script>
+<script src="js/dossier.js"></script>
+<script src="js/revue.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
