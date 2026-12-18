@@ -67,7 +67,9 @@ cd app
 python -m http.server 8000      # puis ouvrir http://localhost:8000
 ```
 
-Pour la mettre en ligne avec GitHub Pages (dépôt public), il faudra ajouter un petit workflow qui publie le dossier `app/`. En effet, Pages ne sert directement que la racine du dépôt ou un dossier `docs/`.
+Elle est aussi en ligne grâce à GitHub Pages : <https://mathieubdy.github.io/Chess-Trainer/>. Le workflow « Page web (GitHub Pages) » la republie à chaque modification du dossier `app/`. Dans cette version en ligne, la progression reste dans le navigateur : pense à la page **Sauvegarde et restauration**.
+
+Pour activer Pages sur un autre dépôt : **Settings > Pages > Source : GitHub Actions**, puis lancer le workflow depuis l'onglet **Actions**.
 
 ## Comment ça marche
 
