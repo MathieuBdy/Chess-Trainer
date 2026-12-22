@@ -407,6 +407,8 @@ const A = (() => {
   }
   return {
     boot, snap, load, render: () => renderAll(),
+    /* retour à l'état du premier lancement (partie d'exemple d'office) */
+    vider() { try { localStorage.removeItem(KEY); } catch (e) {} boot(); },
     get game() { return game; },
     get flipped() { return flipped; },
     get cur() { return cur; },
@@ -949,7 +951,7 @@ const X = (() => {
   function emptyPos() {
     exo = null;
     $('xTitle').textContent = 'Tes positions'; $('xFrom').textContent = ''; $('xFb2').innerHTML = '';
-    $('xText').textContent = "Pas encore de positions : elles viennent des parties analysées de ton dossier de coaching. Importe ton dossier dans le module Coaching.";
+    $('xText').textContent = "Pas encore de positions : elles viennent des parties analysées de ton dossier de coaching. Importe ton dossier dans le module Coaching, ou découvre-le avec un exemple.";
     $('xHint').hidden = $('xRetry').hidden = $('xNext2').hidden = true;
     board.set(parseFEN(START), null, []);
     $('xStatus').innerHTML = '';
@@ -960,7 +962,7 @@ const X = (() => {
     $('xHint').hidden = $('xRetry').hidden = $('xNext2').hidden = false;
     exo = EXOS.find(e => e.id === id) || EXOS[0];
     const p = COACH.parties.find(g => g.id === exo.partie);
-    $('xTitle').textContent = exo.titre; $('xFrom').textContent = p ? 'Partie du ' + p.date : '';
+    $('xTitle').textContent = exo.titre; $('xFrom').textContent = p ? (D.exemple ? 'Exemple · partie du ' : 'Partie du ') + p.date : '';
     $('xText').textContent = exo.text;
     runner.start(exo);
     $('xStatus').innerHTML = `<span>${runner.side === 'w' ? 'Les Blancs' : 'Les Noirs'} jouent</span>`;
@@ -985,6 +987,7 @@ const X = (() => {
     open(id) { pending = id; },
     /* nouveau dossier : positions et pool à reconstruire */
     reset() { pool = null; exo = null; },
+    oublier(ids) { if (ids.some(i => S.done[i])) { ids.forEach(i => { delete S.done[i]; }); save(); } },
     get best() { return S.best; },
     get stats() { return S; },
     get doneCount() { return EXOS.filter(e => S.done[e.id]).length; },
@@ -1066,7 +1069,7 @@ const SV = (() => {
       $('svConf').innerHTML = '<p><span class="fb ko">Restauration impossible</span> : ce navigateur refuse d\'enregistrer les données. Rien n\'a changé.</p>';
       return;
     }
-    ls.set(AVANT_KEY, avant); ls.set(FAIT_KEY, message);
+    ls.set(AVANT_KEY, avant); ls.set(FAIT_KEY, message); ls.del('exemple-actif');
     STOCKAGE.flush();                               // application Windows : le fichier suit avant le rechargement
     location.reload();                              // chaque module relit son état au démarrage
   }
@@ -1176,14 +1179,17 @@ const CO = (() => {
   }
   /* Carte « dossier » : explication et import si vide, source et actions sinon */
   function renderDossier() {
-    const has = !!DOSSIER_SRC;
+    const has = !!DOSSIER_SRC, ex = D.exemple;
+    $('cEx').hidden = !ex;
     document.querySelectorAll('#v-coaching .cplein').forEach(el => { el.hidden = !has; });
+    if (ex) $('cBil').hidden = true;               // pas de bilan par IA sur un carnet fictif
     const dos = $('cDos');
     if (has) $('cCol2').appendChild(dos); else $('cCol1').prepend(dos);
-    $('cDosT').textContent = has ? 'Ton dossier de coaching' : 'Aucun dossier de coaching';
-    $('cDosSrc').textContent = has ? (DOSSIER_SRC === 'publie' ? 'publié avec la page' : 'importé dans ce navigateur') : '';
+    $('cDosT').textContent = ex ? 'Dossier d\'exemple' : has ? 'Ton dossier de coaching' : 'Aucun dossier de coaching';
+    $('cDosSrc').textContent = ex ? 'élève inventée' : has ? (DOSSIER_SRC === 'publie' ? 'publié avec la page' : 'importé dans ce navigateur') : '';
     let h;
-    if (has) {
+    if (ex) h = `<p>Les parties, le profil et les exercices affichés sont ceux de <b>Camille</b>, une élève inventée. ${D.actuel ? 'Ton propre carnet est intact : il revient dès que tu quittes l\'exemple.' : 'Ton carnet se créera avec ta première partie analysée, ou en important un dossier : l\'exemple disparaîtra alors tout seul.'}</p>`;
+    else if (has) {
       h = `<p>${COACH.eleve ? 'Dossier de <b>' + esc(COACH.eleve) + '</b>, mis' : 'Mis'} à jour le ${esc(dateFR(COACH.maj))} : ${plur(COACH.parties.length, 'partie')} ${COACH.parties.length > 1 ? 'analysées' : 'analysée'}, ${plur(EXOS.length, 'exercice')}.</p>`;
       if (DOSSIER_SRC === 'publie' && D.importe) h += `<p class="hint">Un dossier importé (mis à jour le ${esc(dateFR(D.importe.maj))}) est aussi gardé dans ce navigateur : le plus récent est affiché.</p>`;
       if (DOSSIER_SRC === 'importe' && D.publie) h += `<p class="hint">Le dossier publié avec la page (mis à jour le ${esc(dateFR(D.publie.maj))}) est plus ancien : celui gardé dans ce navigateur (importé ou complété ici) est affiché.</p>`;
@@ -1193,9 +1199,11 @@ const CO = (() => {
       <ul><li>importer ici le dossier préparé par ton coach : il reste dans ce navigateur, rien n'est envoyé ailleurs ;</li>
       <li>ou analyser une partie (<a href="#analyse">Analyse</a>, puis « Lancer la revue ») et cliquer sur <b>Ajouter au carnet</b> : le carnet se crée tout seul.</li></ul>`;
     $('cDosTxt').innerHTML = h;
-    $('cImpF').textContent = has ? 'Importer un autre dossier' : 'Importer un fichier';
-    $('cCopy').hidden = !has;
-    $('cDel').hidden = !D.importe;
+    $('cVoirEx').hidden = ex; $('cVoirEx').textContent = has ? 'Voir l\'exemple' : 'Découvrir avec un exemple';
+    $('cVoirEx').classList.toggle('main', !has);
+    $('cImpF').textContent = has && !ex ? 'Importer un autre dossier' : 'Importer un fichier';
+    $('cCopy').hidden = !has || ex;
+    $('cDel').hidden = !D.importe || ex;
   }
   function render() {
     renderDossier();
@@ -1207,7 +1215,7 @@ const CO = (() => {
       [xs.best, 'record de série « pièce en sécurité ? »']
     ].map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
     if (!DOSSIER_SRC) { $('cMaj').textContent = 'Aucun dossier chargé'; return; }
-    $('cMaj').textContent = 'Mis à jour le ' + dateFR(COACH.maj);
+    $('cMaj').textContent = D.exemple ? 'Exemple' : 'Mis à jour le ' + dateFR(COACH.maj);
     $('cProfil').innerHTML = COACH.profil.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
     $('cPrio').innerHTML = COACH.priorites.map(p => `<li><b>${esc(p.titre)}</b><p>${esc(p.pourquoi)}</p><div class="row">${p.liens.map(([m, id, lab]) => `<button class="btn" data-m="${esc(m)}" data-id="${esc(id)}">${esc(lab)}</button>`).join('')}</div></li>`).join('');
     $('cErr').innerHTML = bars(count(COACH.parties.flatMap(p => p.erreurs || [])), COACH.tags, '');
@@ -1359,6 +1367,8 @@ Réponds uniquement avec un objet JSON de cette forme :
   $('cImpOk').onclick = () => importer($('cImpTxt').value);
   $('cCopy').onclick = () => { if (D.actuel) copy(JSON.stringify(D.actuel, null, 1), 'Dossier', $('cOut')); };
   $('cDel').onclick = () => D.retirer();
+  $('cVoirEx').onclick = () => { D.montrerExemple(); window.scrollTo(0, 0); };
+  $('cExNon').onclick = () => { D.quitterExemple(); toast('Exemple retiré'); window.scrollTo(0, 0); };
   $('v-coaching').addEventListener('click', e => {
     const b = e.target.closest('[data-m],[data-g]'); if (!b) return;
     if (b.dataset.g) { const p = COACH.parties.find(x => x.id === b.dataset.g); if (p && A.load(p.pgn, 'Partie annotée chargée dans l\'analyse')) location.hash = 'analyse'; return; }
@@ -1386,7 +1396,8 @@ const H = (() => {
     $('c-lecons').textContent = L.done + '/' + L.total + ' leçons terminées';
     $('tAnalyse').href = A.hasGame ? '#analyse' : '#partie';
     $('c-exercices').textContent = (EXOS.length ? X.doneCount + '/' + EXOS.length + ' positions · ' : '') + 'record ' + X.best;
-    $('c-coaching').textContent = DOSSIER_SRC ? 'Mis à jour le ' + dateFR(COACH.maj) : 'Aucun dossier : à importer';
+    $('hEx').hidden = !!DOSSIER_SRC;
+    $('c-coaching').textContent = D.exemple ? 'Exemple affiché' : DOSSIER_SRC ? 'Mis à jour le ' + dateFR(COACH.maj) : 'Aucun dossier : à importer';
   }
   function resume() {
     const h = [];
@@ -1399,6 +1410,7 @@ const H = (() => {
     if (p) h.push(`<a href="#jouer">Reprendre la partie <small>coup ${p}</small></a>`);
     $('resume').innerHTML = h.join('');
   }
+  $('hEx').onclick = () => { D.montrerExemple(); location.hash = 'coaching'; };
   return { camp, icons, enter() { resume(); chips(); SV.accueil(); } };
 })();
 
@@ -1588,7 +1600,7 @@ const R = (() => {
   function consigne(b) {
     const g = game(), h = g.headers, cote = b.camp === 'w' ? 'Blancs' : 'Noirs', elo = b.camp === 'w' ? h.WhiteElo : h.BlackElo;
     const tags = Object.entries(COACH.tags).map(([k, v]) => `- ${k} : ${v}`).join('\n');
-    const profil = COACH.profil.map(([k, v]) => `- ${k} : ${v}`).join('\n');
+    const profil = (D.exemple ? [] : COACH.profil).map(([k, v]) => `- ${k} : ${v}`).join('\n');
     const mom = b.moments.map((m, k) => [
       `Moment ${k + 1} (id ${m.i}) : ${m.coup}, classé « ${m.libelle} » par Stockfish.`,
       `Position avant le coup (FEN) : ${toFEN(m.node.parent.s)}`,
@@ -1929,13 +1941,19 @@ const G = (() => {
 
 /* =================================================================== DOSSIER DE L'ÉLÈVE
    Deux sources possibles : dossier.json publié avec la page (artifact personnel), ou un dossier
-   importé et gardé dans ce navigateur. Si les deux existent, le plus récent (« maj ») l'emporte. */
+   importé et gardé dans ce navigateur. Si les deux existent, le plus récent (« maj ») l'emporte.
+   Le dossier d'exemple (js/data-exemple.js) peut être affiché par-dessus : il n'est jamais enregistré,
+   sauvegardé ni mélangé au vrai dossier (« actuel »), qui revient quand on quitte l'exemple. */
+const estExemple = g => !!g && g.headers.Event === 'Exemple du programme';
 const D = (() => {
-  let publie = null, importe = null;
+  const EX_KEY = 'exemple-actif';                   // hors préfixe « echiquier- » : absent des sauvegardes
+  let publie = null, importe = null, exemple = false;
+  const marquer = on => { exemple = on; try { if (on) localStorage.setItem(EX_KEY, '1'); else localStorage.removeItem(EX_KEY); } catch (e) {} };
+  const reel = () => publie && importe ? (importe.maj >= publie.maj ? 'importe' : 'publie') : publie ? 'publie' : importe ? 'importe' : null;
+  const dossierReel = () => ({ publie, importe })[reel()] || null;
   const lire = () => { const d = store.get(DOSSIER_KEY); return d && !checkDossier(d).length ? d : null; };
   function choisir() {
-    const src = publie && importe ? (importe.maj >= publie.maj ? 'importe' : 'publie') : publie ? 'publie' : importe ? 'importe' : null;
-    setDossier(src === 'publie' ? publie : src === 'importe' ? importe : null, src);
+    if (exemple) setDossier(DOSSIER_EXEMPLE, 'exemple'); else setDossier(dossierReel(), reel());
     X.reset();
     if (view === 'accueil' || view === 'coaching' || view === 'exercices') MODS[view].enter();
   }
@@ -1949,32 +1967,42 @@ const D = (() => {
     } catch (e) { /* pas de dossier publié, ou page ouverte depuis le disque : état vierge */ }
   }
   return {
-    boot() { importe = lire(); choisir(); charger(); },
-    get actuel() { return DOSSIER_SRC === 'publie' ? publie : DOSSIER_SRC === 'importe' ? importe : null; },
+    boot() { importe = lire(); try { exemple = localStorage.getItem(EX_KEY) === '1'; } catch (e) {} choisir(); charger(); },
+    get actuel() { return dossierReel(); },
+    get exemple() { return exemple; },
+    montrerExemple() { marquer(true); choisir(); },
+    /* Retire l'exemple et ses traces : exercices résolus, partie d'exemple ouverte dans l'analyse */
+    quitterExemple() {
+      marquer(false);
+      X.oublier(DOSSIER_EXEMPLE.exercices.map(x => x.id));
+      if (estExemple(A.game)) A.vider();
+      choisir();
+    },
     get publie() { return publie; },
     get importe() { return importe; },
     importer(txt) {
       let d;
       try { d = JSON.parse(txt); } catch (e) { return ['le texte n\'est pas du JSON valide (' + e.message + ')']; }
       const e = checkDossier(d); if (e.length) return e;
-      importe = d; store.set(DOSSIER_KEY, d); choisir();
+      marquer(false); importe = d; store.set(DOSSIER_KEY, d); choisir();
       return [];
     },
     /* Change le dossier affiché (ou en crée un) et le garde dans ce navigateur, avec annulation possible.
        f reçoit une copie modifiable ; renvoie la liste des problèmes (vide si c'est fait). */
     modifier(f, message, nom) {
-      const base = DOSSIER_SRC === 'publie' ? publie : DOSSIER_SRC === 'importe' ? importe : null, avant = importe;
+      const base = dossierReel(), avant = importe;
       const d = base ? JSON.parse(JSON.stringify(base)) : { format: DOSSIER_FORMAT, version: 1, eleve: nom || '', maj: '', profil: [], priorites: [], routine: [], parties: [], exercices: [] };
       f(d);
       d.maj = isoJour();
       const e = checkDossier(d); if (e.length) return e;
-      importe = d; store.set(DOSSIER_KEY, d); choisir();
+      marquer(false); importe = d; store.set(DOSSIER_KEY, d); choisir();
       toast(message, () => { importe = avant; if (avant) store.set(DOSSIER_KEY, avant); else try { localStorage.removeItem(DOSSIER_KEY); } catch (x) {} choisir(); });
       return [];
     },
     /* Ajoute (ou remplace) une partie analysée et ses exercices ; un exercice refusé par la vérification est laissé de côté */
     ajouterPartie(fi) {
-      const deja = !!(COACH.parties || []).find(p => p.id === fi.partie.id);
+      if (estExemple(A.game)) return ['cette partie fait partie de l\'exemple, elle ne va pas dans ton carnet'];
+      const deja = !!((D.actuel || {}).parties || []).find(p => p.id === fi.partie.id);
       let exos = fi.exos.slice();
       const poser = d => {
         d.parties = (d.parties || []).filter(p => p.id !== fi.partie.id).concat(fi.partie);
