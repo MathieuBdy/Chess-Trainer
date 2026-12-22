@@ -96,6 +96,9 @@ const A = (() => {
   /* Aperçu d'une ligne du moteur : la partie n'est pas modifiée.
      pv = { node (position réelle), moves (copie figée de la ligne), k (coup affiché), sc (score de la ligne), shapes } */
   let pv = null, paused = false, exemple = false, libre = false;   // exemple : partie d'exemple chargée d'office au premier lancement   // paused : moteur réservé à la revue de la partie
+  /* Analyse rapide : un échiquier à part, jamais enregistré. L'analyse en cours attend dans « garde »
+     (et reste telle quelle dans le navigateur) jusqu'au retour. */
+  let garde = null;                                  // null, ou { game, cur, flipped, libre, exemple } mis de côté
   const pvState = () => pv ? makeMove(pv.moves[pv.k].s, pv.moves[pv.k].m) : cur.s;
   const board = createBoard($('aBd'), {
     movable: () => !pv,
@@ -105,7 +108,7 @@ const A = (() => {
   /* libre : la partie a été chargée sans noms de joueurs (PGN nu, nouvelle partie) ; seules ces parties ont des en-têtes modifiables */
   const sansNoms = h => ![h.White, h.Black].some(x => x && x !== '?');
   const snap = () => ({ pgn: toPGN(game), path: pathOf(cur), flipped, libre });
-  const save = () => store.set(KEY, snap());
+  const save = () => { if (!garde) store.set(KEY, snap()); };
   function restore(d) { try { game = parsePGN(d.pgn); cur = follow(game, d.path); flipped = !!d.flipped; libre = d.libre != null ? !!d.libre : sansNoms(game.headers); return true; } catch (e) { return false; } }
 
   function renderBoard() {
@@ -119,7 +122,7 @@ const A = (() => {
   function renderMeta() {
     playerBar($('aTop'), game, pvState(), flipped ? 'w' : 'b');
     playerBar($('aBot'), game, pvState(), flipped ? 'b' : 'w');
-    renderPv();
+    renderPv(); renderRapide();
     const s = pvState(), n = legal(s).length, chk = inCheck(s), side = s.turn === 'w' ? 'Blancs' : 'Noirs';
     const st = !n ? (chk ? `<b class="alert">Échec et mat</b>` : `<b>Pat</b>`) : chk ? `<b class="alert">Échec</b> · trait aux ${side}` : `Trait aux <b>${side}</b>`;
     const where = cur.parent ? `Après ${cur.num}${cur.color === 'w' ? '.' : '…'} ${cur.san}` : 'Position de départ';
@@ -127,7 +130,7 @@ const A = (() => {
     else $('aStatus').innerHTML = `<span>${st}</span><span>${esc(where)}</span>`;
     $('aWhere').textContent = where;
     const h = game.headers, nom = x => x && x !== '?' ? x : '';
-    $('aTitre').textContent = nom(h.White) || nom(h.Black) ? `${nom(h.White) || '?'} – ${nom(h.Black) || '?'}${h.Result && h.Result !== '*' ? ' · ' + h.Result : ''}` : 'Rejoue, commente, vérifie avec le moteur';
+    $('aTitre').textContent = nom(h.White) || nom(h.Black) ? `${nom(h.White) || '?'} – ${nom(h.Black) || '?'}${h.Result && h.Result !== '*' ? ' · ' + h.Result : ''}` : garde ? 'Analyse rapide' : 'Rejoue, commente, vérifie avec le moteur';
     $('aOpening').textContent = [h.ECO, h.Opening].filter(x => x && x !== '?').join(' · ');
     for (const el of document.querySelectorAll('#v-partie [data-h]')) {
       const v = h[el.dataset.h] || (el.tagName === 'SELECT' ? '*' : '');
@@ -382,13 +385,14 @@ const A = (() => {
     let g;
     try { g = /^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}(\s|$)/.test(t) ? newGame(t) : parsePGN(t); }
     catch (e) { $('aErr').textContent = e.message; return false; }
+    if (garde) poser(garde);                         // une partie chargée devient l'analyse en cours : l'essai rapide se ferme
     const back = snap();
     game = g; cur = game.root; board.sel = null; exemple = false; libre = sansNoms(g.headers);
     if (flip != null) flipped = !!flip;
     if (active) { renderAll(); startEngine(); }
     save();
     if (location.hash !== '#analyse') location.hash = 'analyse';   // depuis « Choisir une partie »
-    toast(label || 'Partie chargée', () => { restore(back); if (active) { renderAll(); startEngine(); } save(); });
+    toast(label || 'Partie chargée', () => { garde = null; pv = null; restore(back); if (active) { renderAll(); startEngine(); } save(); });
     return true;
   }
   $('aLoad').onclick = () => load($('aImp').value);
@@ -399,6 +403,59 @@ const A = (() => {
   $('aNew').onclick = () => load(START, 'Nouvelle partie');
   $('aSample').onclick = () => load(SAMPLE, 'Partie d\'exemple chargée');
 
+  /* ---- analyse rapide ---- */
+  const etat = () => ({ game, cur, flipped, libre, exemple });
+  /* Remet un état mis de côté à la place de l'échiquier rapide */
+  function poser(e) { garde = null; pv = null; ({ game, cur, flipped, libre, exemple } = e); board.sel = null; board.cancelPromo(); }
+  const afficher = () => { demande = false; if (active) { renderAll(); startEngine(); } };
+  const contenu = g => g.root.children.length > 0 || !sansNoms(g.headers);
+  const nomPartie = g => sansNoms(g.headers) ? '' : (g.headers.White || '?') + ' – ' + (g.headers.Black || '?');
+  let demande = false;                               // « Garder cette analyse » attend une confirmation
+  /* fen absent : échiquier vierge ; sinon, départ de cette position */
+  function rapide(fen) {
+    const g = newGame(fen), avant = garde && contenu(game) ? etat() : null, principale = garde;
+    R.annuler();
+    if (!garde) garde = etat();
+    pv = null; game = g; cur = g.root; exemple = false; libre = true; if (!fen) flipped = false;
+    board.sel = null; board.cancelPromo();
+    afficher();
+    if (location.hash !== '#analyse') location.hash = 'analyse';
+    if (avant) toast('Échiquier rapide effacé', () => { if (garde !== principale) return; ({ game, cur, flipped, libre, exemple } = avant); pv = null; afficher(); });
+    else toast(garde.exemple ? 'Analyse rapide ouverte' : 'Ton analyse en cours est mise de côté');
+  }
+  function revenir() {
+    if (!garde) return;
+    const essai = etat(), garder = contenu(game);
+    poser(garde); afficher();
+    toast('Retour à ton analyse', garder ? () => { if (garde) return; garde = etat(); ({ game, cur, flipped, libre, exemple } = essai); pv = null; afficher(); } : undefined);
+  }
+  function adopter() {
+    const g = garde, essai = etat();
+    garde = null; afficher(); save();
+    toast('Analyse gardée : elle est maintenant enregistrée', () => { poser(g); save(); garde = etat(); ({ game, cur, flipped, libre, exemple } = essai); pv = null; afficher(); });
+  }
+  function renderRapide() {
+    $('v-analyse').classList.toggle('rapide', !!garde);
+    $('aRap').hidden = $('aRapPos').hidden = !!garde;
+    $('aRapBan').hidden = !garde;
+    if (!garde) return;
+    const vide = !contenu(game), nom = nomPartie(garde.game);
+    $('aRapTxt').innerHTML = demande
+      ? `<b>Remplacer ton analyse en cours${nom ? ' (' + esc(nom) + ')' : ''} ?</b> Celle-ci prendra sa place et sera enregistrée.`
+      : `<b>Analyse rapide, non enregistrée.</b> Elle s'efface si tu recharges la page.${garde.exemple ? '' : ` Ton analyse${nom ? ' ' + esc(nom) : ' en cours'} t'attend, intacte.`}`;
+    $('aRapRet').hidden = $('aRapNeuf').hidden = demande;
+    $('aRapRet').textContent = garde.exemple ? 'Fermer' : 'Revenir à mon analyse';
+    $('aRapNeuf').disabled = vide && !game.startFEN;
+    $('aRapGar').hidden = demande; $('aRapGar').disabled = vide;
+    $('aRapOui').hidden = $('aRapNon').hidden = !demande;
+  }
+  $('aRap').onclick = $('aRapNeuf').onclick = $('pRap').onclick = () => rapide();
+  $('aRapPos').onclick = () => rapide(toFEN(pvState()));
+  $('aRapRet').onclick = revenir;
+  $('aRapGar').onclick = () => { if (!garde.exemple && contenu(garde.game)) { demande = true; renderRapide(); $('aRapOui').focus(); } else adopter(); };
+  $('aRapOui').onclick = adopter;
+  $('aRapNon').onclick = () => { demande = false; renderRapide(); };
+
   function boot(d) {
     if (!(d && d.pgn && restore(d))) {
       const s = store.get(KEY);
@@ -406,16 +463,20 @@ const A = (() => {
     }
   }
   return {
-    boot, snap, load, render: () => renderAll(),
+    boot, snap, load, render: () => renderAll(), rapide, revenir,
+    get estRapide() { return !!garde; },
+    /* l'analyse enregistrée, même quand un échiquier rapide est affiché */
+    get principale() { return garde ? garde.game : game; },
+    snapPrincipal() { return garde ? { pgn: toPGN(garde.game), path: pathOf(garde.cur), flipped: garde.flipped, libre: garde.libre } : snap(); },
     /* retour à l'état du premier lancement (partie d'exemple d'office) */
-    vider() { try { localStorage.removeItem(KEY); } catch (e) {} boot(); },
+    vider() { garde = null; pv = null; try { localStorage.removeItem(KEY); } catch (e) {} boot(); },
     get game() { return game; },
     get flipped() { return flipped; },
     get cur() { return cur; },
     get libre() { return libre; },
     get exemple() { return exemple; },
     /* une partie est chargée : des coups, ou des noms de joueurs */
-    get hasGame() { if (exemple) return false; const h = game.headers; return game.root.children.length > 0 || [h.White, h.Black].some(x => x && x !== '?'); },
+    get hasGame() { if (garde) return true; if (exemple) return false; const h = game.headers; return game.root.children.length > 0 || [h.White, h.Black].some(x => x && x !== '?'); },
     /* pour la revue : réserver le moteur, aller à un coup, annuler une modification */
     pause(on) { paused = !!on; if (on) { Engine.stop(); lines = []; } engUI(); if (!on) startEngine(); },
     goNode: n => go(n),
@@ -1402,14 +1463,17 @@ const H = (() => {
   function resume() {
     const h = [];
     const a = A.game;
-    if (a && a.root.children.length) {
+    if (A.estRapide) h.push('<a href="#analyse">Reprendre l\'analyse rapide <small>non enregistrée</small></a>');
+    else if (a && a.root.children.length) {
       const W = a.headers.White, Bk = a.headers.Black;
       h.push(`<a href="#analyse">Reprendre l'analyse${W && Bk && W !== '?' ? ` <small>${esc(W)} – ${esc(Bk)}</small>` : ''}</a>`);
     }
     const p = J.inProgress;
     if (p) h.push(`<a href="#jouer">Reprendre la partie <small>coup ${p}</small></a>`);
+    if (!A.estRapide) h.push('<button type="button" id="hRap">Analyse rapide <small>échiquier vierge</small></button>');
     $('resume').innerHTML = h.join('');
   }
+  $('resume').addEventListener('click', e => { if (e.target.closest('#hRap')) A.rapide(); });
   $('hEx').onclick = () => { D.montrerExemple(); location.hash = 'coaching'; };
   return { camp, icons, enter() { resume(); chips(); SV.accueil(); } };
 })();
@@ -1975,7 +2039,7 @@ const D = (() => {
     quitterExemple() {
       marquer(false);
       X.oublier(DOSSIER_EXEMPLE.exercices.map(x => x.id));
-      if (estExemple(A.game)) A.vider();
+      if (estExemple(A.principale)) A.vider();
       choisir();
     },
     get publie() { return publie; },
@@ -2029,7 +2093,7 @@ const D = (() => {
 const P = {
   enter() {
     A.render();
-    const g = A.game, n = revueLigne(g).length - 1, h = g.headers, v = x => x && x !== '?' ? x : '';
+    const g = A.principale, n = revueLigne(g).length - 1, h = g.headers, v = x => x && x !== '?' ? x : '';
     const date = /\d/.test(h.Date || '') ? h.Date.replace(/^(\d{4})\.(\d{2})\.(\d{2})$/, '$3/$2/$1') : '';
     $('pInfo').textContent = n ? Math.ceil(n / 2) + ' coup' + (n > 2 ? 's' : '') : '';
     $('pSum').textContent = [v(h.White) || v(h.Black) ? (v(h.White) || '?') + ' – ' + (v(h.Black) || '?') : 'Joueurs non renseignés', date, h.Result && h.Result !== '*' ? h.Result : ''].filter(Boolean).join(' · ');
@@ -2037,11 +2101,14 @@ const P = {
       : A.exemple ? 'Aucune partie choisie (la partie d\'exemple est affichée) : choisis une de tes parties en ligne, importe un PGN, ou commence une nouvelle partie.'
       : A.libre ? 'Partie chargée sans informations : tu peux indiquer les joueurs, la date et le résultat, puis passer à l\'analyse.'
       : 'Informations reprises de la partie chargée.';
-    $('pModif').hidden = !A.libre;
-    if (!A.libre) { $('pEdit').hidden = true; $('pModif').setAttribute('aria-expanded', 'false'); }
-    for (const el of document.querySelectorAll('#v-partie [data-h]')) el.disabled = !A.libre;
+    const lib = A.libre && !A.estRapide;              // pendant une analyse rapide, la partie mise de côté ne se modifie pas
+    if (A.estRapide) $('pResume').textContent = 'Mise de côté pendant ton analyse rapide.';
+    $('pModif').hidden = !lib;
+    if (!lib) { $('pEdit').hidden = true; $('pModif').setAttribute('aria-expanded', 'false'); }
+    for (const el of document.querySelectorAll('#v-partie [data-h]')) el.disabled = !lib;
   }
 };
+$('pGo').onclick = () => { if (A.estRapide) A.revenir(); };
 $('pModif').onclick = () => { const o = $('pEdit').hidden; $('pEdit').hidden = !o; $('pModif').setAttribute('aria-expanded', String(o)); if (o) $('hW').focus(); else P.enter(); };
 
 /* =================================================================== ROUTEUR */
@@ -2074,6 +2141,6 @@ function boot(data) {
   if (!SPR && css) css.addEventListener('load', () => { if (loadSprites()) { refreshBoards(); refreshBars(); H.camp(); H.icons(); } });
   if (document.fonts) document.fonts.ready.then(() => { refreshBoards(); refreshBars(); H.camp(); H.icons(); });
 }
-window.claude?.hot?.snapshot?.(() => ({ a: A.snap(), j: J.snap() }));
+window.claude?.hot?.snapshot?.(() => ({ a: A.snapPrincipal(), j: J.snap() }));
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
 }

@@ -44,8 +44,9 @@ button{cursor:pointer}
 .hero h1{font-size:clamp(36px,5vw,52px)}
 .hero p{margin:10px 0 0;color:#c9d6c0;font-size:17px;max-width:34em}
 .resume{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
-.resume a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;border-radius:8px;background:#eeeed2;color:#1b211a;text-decoration:none;font-weight:600}
-.resume a:hover{background:#fff}
+.resume a,.resume button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;border-radius:8px;background:#eeeed2;color:#1b211a;text-decoration:none;font-weight:600}
+.resume button{border:0;font:inherit;font-weight:600;cursor:pointer}
+.resume a:hover,.resume button:hover{background:#fff}
 .resume small{font-weight:500;color:#4d5a47}
 .camp{width:100%;aspect-ratio:4/1;border-radius:6px;overflow:hidden;box-shadow:0 10px 30px -12px rgba(0,0,0,.6)}
 .camp svg{display:block;width:100%;height:100%}
@@ -276,6 +277,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
         <div class="row" style="margin-top:8px">
           <button class="btn" id="aLoad">Charger</button>
           <label class="btn" for="aFile" style="display:inline-flex;align-items:center">Ouvrir un fichier .pgn<input type="file" id="aFile" accept=".pgn,.txt,text/plain" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+          <button class="btn" id="pRap">Analyse rapide</button>
           <button class="btn" id="aNew">Nouvelle partie</button>
           <button class="btn" id="aSample">Partie d'exemple</button>
         </div>
@@ -293,7 +295,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
           <label class="f" for="hD">Date<input type="text" id="hD" data-h="Date" placeholder="2026.12.10"></label>
           <label class="f" for="hR">Résultat<select id="hR" data-h="Result"><option>*</option><option>1-0</option><option>0-1</option><option>1/2-1/2</option></select></label>
         </div>
-        <div class="row" style="margin-top:12px"><a class="btn main" href="#analyse">Analyser cette partie →</a><button class="btn" id="pModif" aria-expanded="false" aria-controls="pEdit" hidden>Modifier les informations</button></div>
+        <div class="row" style="margin-top:12px"><a class="btn main" id="pGo" href="#analyse">Analyser cette partie →</a><button class="btn" id="pModif" aria-expanded="false" aria-controls="pEdit" hidden>Modifier les informations</button></div>
       </div>
     </div>
   </main>
@@ -303,11 +305,20 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
   <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Échiquier d'analyse</h1><p id="aTitre">Rejoue, commente, vérifie avec le moteur</p></div>
   <div class="atool row">
     <a class="btn" href="#partie">← Choisir une partie</a>
+    <button class="btn" id="aRap" title="Échiquier vierge ; ton analyse en cours est mise de côté">Analyse rapide</button>
+    <button class="btn" id="aRapPos" title="Essaie une idée à part, sans toucher à ton analyse">Tester cette position à part</button>
     <button class="btn" id="aCopyPGN">Copier le PGN</button>
     <button class="btn" id="aCopyFEN">Copier le FEN</button>
     <a class="btn" id="aLichess" href="https://lichess.org/analysis" target="_blank" rel="noopener">Ouvrir sur Lichess ↗</a>
     <textarea id="aOut" readonly aria-label="Texte à copier"></textarea>
   </div>
+  <div class="exban" id="aRapBan" role="region" aria-label="Analyse rapide" hidden><p id="aRapTxt" aria-live="polite"></p><div class="row">
+    <button class="btn main" id="aRapRet">Revenir à mon analyse</button>
+    <button class="btn" id="aRapNeuf">Échiquier vierge</button>
+    <button class="btn" id="aRapGar">Garder cette analyse</button>
+    <button class="btn main" id="aRapOui" hidden>Remplacer</button>
+    <button class="btn" id="aRapNon" hidden>Annuler</button>
+  </div></div>
   <main class="app">
     <div class="col">
       <section class="boardcol o1" aria-label="Échiquier">
@@ -527,7 +538,9 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .bar b{text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:520px){.bar{grid-template-columns:minmax(0,1fr) 2em}.bar .tr{grid-column:1/-1;grid-row:2}}
 .exban{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:0 max(3vw,16px) 12px;padding:12px 16px;border:1px solid var(--acc);border-radius:10px;background:var(--accbg)}
-.exban[hidden]{display:none}.exban p{margin:0;flex:1 1 320px;line-height:1.5}
+.exban[hidden]{display:none}.exban .btn[hidden]{display:none}.exban .btn:disabled{opacity:.5;cursor:default}
+#v-analyse.rapide #rTop,#v-analyse.rapide #rCard{display:none}
+.exban p{margin:0;flex:1 1 320px;line-height:1.5}
 .dos p{margin:0 0 8px;line-height:1.5}
 .dos ul{margin:4px 0 8px 1.2em;font-size:15px}
 .game{padding:12px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
