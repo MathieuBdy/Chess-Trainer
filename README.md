@@ -10,7 +10,7 @@ Il existe en deux versions, avec le même code (dossier `app/`) :
 | Progression | dans le navigateur, avec sauvegarde manuelle | **dans un fichier**, enregistré automatiquement |
 | Internet | pas nécessaire, sauf pour importer des parties Chess.com et Lichess | idem |
 
-Pour découvrir l'outil sans rien importer, le bouton **Découvrir avec un exemple** (accueil ou Coaching) affiche le carnet d'une élève inventée : 4 parties commentées et 8 exercices. **Quitter l'exemple** l'efface en un clic.
+Pour découvrir l'outil sans rien importer, le bouton **Découvrir avec un exemple** (accueil ou Coaching) affiche le carnet d'un élève inventé : 4 parties commentées et 8 exercices. **Quitter l'exemple** l'efface en un clic.
 
 ## Application Windows
 

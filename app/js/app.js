@@ -1186,9 +1186,9 @@ const CO = (() => {
     const dos = $('cDos');
     if (has) $('cCol2').appendChild(dos); else $('cCol1').prepend(dos);
     $('cDosT').textContent = ex ? 'Dossier d\'exemple' : has ? 'Ton dossier de coaching' : 'Aucun dossier de coaching';
-    $('cDosSrc').textContent = ex ? 'élève inventée' : has ? (DOSSIER_SRC === 'publie' ? 'publié avec la page' : 'importé dans ce navigateur') : '';
+    $('cDosSrc').textContent = ex ? 'élève inventé' : has ? (DOSSIER_SRC === 'publie' ? 'publié avec la page' : 'importé dans ce navigateur') : '';
     let h;
-    if (ex) h = `<p>Les parties, le profil et les exercices affichés sont ceux de <b>Camille</b>, une élève inventée. ${D.actuel ? 'Ton propre carnet est intact : il revient dès que tu quittes l\'exemple.' : 'Ton carnet se créera avec ta première partie analysée, ou en important un dossier : l\'exemple disparaîtra alors tout seul.'}</p>`;
+    if (ex) h = `<p>Les parties, le profil et les exercices affichés sont ceux de <b>Magnus</b>, un élève inventé. ${D.actuel ? 'Ton propre carnet est intact : il revient dès que tu quittes l\'exemple.' : 'Ton carnet se créera avec ta première partie analysée, ou en important un dossier : l\'exemple disparaîtra alors tout seul.'}</p>`;
     else if (has) {
       h = `<p>${COACH.eleve ? 'Dossier de <b>' + esc(COACH.eleve) + '</b>, mis' : 'Mis'} à jour le ${esc(dateFR(COACH.maj))} : ${plur(COACH.parties.length, 'partie')} ${COACH.parties.length > 1 ? 'analysées' : 'analysée'}, ${plur(EXOS.length, 'exercice')}.</p>`;
       if (DOSSIER_SRC === 'publie' && D.importe) h += `<p class="hint">Un dossier importé (mis à jour le ${esc(dateFR(D.importe.maj))}) est aussi gardé dans ce navigateur : le plus récent est affiché.</p>`;
