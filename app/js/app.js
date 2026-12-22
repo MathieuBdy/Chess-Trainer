@@ -6,6 +6,7 @@ const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const NAGCLS = { 1: 'good', 3: 'good', 2: 'bad', 6: 'bad', 4: 'blun', 5: 'int' };
 const NAGSYM = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!' };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const plur = (n, mot) => n + ' ' + mot + (n > 1 ? 's' : '');
 const today = () => { const d = new Date(); return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0'); };
 function material(s) { let d = 0; for (const p of s.b) if (p) d += (p === p.toUpperCase() ? 1 : -1) * VAL[p.toLowerCase()]; return d; }
 function pathOf(n) { const p = []; while (n.parent) { p.unshift(n.parent.children.indexOf(n)); n = n.parent; } return p; }
@@ -997,7 +998,8 @@ const X = (() => {
 
 /* =================================================================== SAUVEGARDE DE LA PROGRESSION
    Tout ce que la page garde dans ce navigateur (clés « echiquier-… », sauf le cache des évaluations
-   du moteur) part dans un fichier .json. On le restaure ici, dans un autre navigateur ou une autre
+   du moteur) part dans un fichier .json, avec le carnet de coaching affiché, même s'il vient du
+   dossier.json publié avec la page (absent des autres copies). On le restaure ici, dans un autre navigateur ou une autre
    copie de la page (GitHub, application locale). Dans claude.ai, le téléchargement passe par la
    capacité « downloads » ; ailleurs, par un lien de téléchargement classique. */
 const SV = (() => {
@@ -1006,7 +1008,7 @@ const SV = (() => {
   const RAPPEL_JOURS = 7;
   const NOMS = { 'echiquier-lecons-v1': 'leçons', 'echiquier-ouvertures-v1': 'ouvertures', 'echiquier-exercices-v1': 'exercices',
     'echiquier-partie-v1': 'partie en cours', 'echiquier-analyse-v1': 'analyse en cours', 'echiquier-revue': 'revue de partie',
-    'echiquier-import': 'compte Chess.com ou Lichess', 'echiquier-dossier': 'dossier de coaching importé', 'echiquier-moteur': 'réglage du moteur' };
+    'echiquier-import': 'compte Chess.com ou Lichess', 'echiquier-dossier': 'carnet de coaching', 'echiquier-moteur': 'réglage du moteur' };
   const ls = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
@@ -1027,8 +1029,11 @@ const SV = (() => {
     return r.sort();
   }
   function instantane() { const d = {}; for (const k of cles()) { const v = ls.get(k); if (v !== null) d[k] = v; } return d; }
-  const contenu = donnees => { const l = Object.keys(donnees).map(k => NOMS[k] || k.slice(PREFIXE.length)); return l.length ? l.join(', ') : 'rien encore'; };
-  const fichier = () => JSON.stringify({ format: FORMAT, version: 1, date: horodatage(), page: 'Programme d\'échecs', donnees: instantane() }, null, 1);
+  /* Ce qui part dans la sauvegarde : l'état du navigateur, plus le carnet affiché s'il est publié avec la page */
+  function aSauver() { const d = instantane(); if (D.actuel) d[DOSSIER_KEY] = JSON.stringify(D.actuel); return d; }
+  const nbParties = v => { try { return plur((JSON.parse(v).parties || []).length, 'partie'); } catch (e) { return '?'; } };
+  const contenu = donnees => { const l = Object.keys(donnees).map(k => (NOMS[k] || k.slice(PREFIXE.length)) + (k === DOSSIER_KEY ? ' avec ' + nbParties(donnees[k]) : '')); return l.length ? l.join(', ') : 'rien encore'; };
+  const fichier = () => JSON.stringify({ format: FORMAT, version: 1, date: horodatage(), page: 'Programme d\'échecs', donnees: aSauver() }, null, 1);
   const nomFichier = () => { const d = new Date(); return 'progression-echecs-' + d.getFullYear() + '-' + deux(d.getMonth() + 1) + '-' + deux(d.getDate()) + '.json'; };
 
   /* Lecture d'une sauvegarde : renvoie { s } si elle est valide, sinon { e: [erreurs] } */
@@ -1073,8 +1078,24 @@ const SV = (() => {
       $('svConf').innerHTML = `<p style="margin-top:10px"><span class="fb ko">Sauvegarde illisible</span></p><ul class="dos">${r.e.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}${r.e.length > 6 ? `<li>… et ${r.e.length - 6} autres</li>` : ''}</ul>`;
       return;
     }
-    enAttente = r.s;
+    const donnees = Object.assign({}, r.s.donnees), recu = donnees[DOSSIER_KEY], ici = ls.get(DOSSIER_KEY);
+    let carnet;
+    /* Sans carnet lisible dans la sauvegarde, celui de ce navigateur est gardé */
+    const garder = () => { delete donnees[DOSSIER_KEY]; if (ici !== null) donnees[DOSSIER_KEY] = ici; };
+    const reste = D.actuel ? 'ton carnet actuel (' + plur(D.actuel.parties ? D.actuel.parties.length : 0, 'partie') + ') est gardé' : 'le carnet restera vide';
+    if (recu === undefined) { garder(); carnet = `<span class="fb ko">Sans carnet de coaching</span> : ${esc(reste)}.`; }
+    else {
+      const d = JSON.parse(recu), p = D.publie;
+      if (checkDossier(d).length) { garder(); carnet = `<span class="fb ko">Carnet de coaching illisible</span> dans cette sauvegarde : ${esc(reste)}.`; }
+      else {
+        carnet = `<span class="fb ok">Avec ton carnet de coaching</span> : ${esc(nbParties(recu))}, mis à jour le ${esc(dateFR(d.maj))}.`;
+        if (p && JSON.stringify(p) === recu) delete donnees[DOSSIER_KEY];      // déjà publié avec cette page : pas de copie en double
+        else if (p && p.maj > d.maj) carnet += ` Celui publié avec cette page (${esc(dateFR(p.maj))}) est plus récent : c'est lui qui restera affiché.`;
+      }
+    }
+    enAttente = { date: r.s.date, donnees };
     $('svConf').innerHTML = `<div style="margin-top:10px"><p>Sauvegarde du <b>${esc(enFR(r.s.date))}</b> : ${esc(contenu(r.s.donnees))}.</p>
+      <p>${carnet}</p>
       <p>Elle va <b>remplacer</b> ta progression actuelle dans ce navigateur. Tu pourras revenir en arrière juste après.</p>
       <div class="row" style="margin-top:6px"><button class="btn main" id="svOk">Restaurer cette sauvegarde</button><button class="btn" id="svNon">Annuler</button></div></div>`;
     $('svOk').focus();
@@ -1106,7 +1127,7 @@ const SV = (() => {
     }
     $('svEtat').innerHTML = (auto
       ? `<p>Tu peux aussi exporter ta progression dans un fichier à part, pour la transporter vers un autre ordinateur ou vers la version en ligne.</p>`
-      : `<p>Ta progression (${esc(contenu(instantane()))}) est gardée dans ce navigateur seulement. Elle disparaît si tu vides les données du site : garde une sauvegarde à jour, sur ton ordinateur ou dans un dossier synchronisé.</p>`) + `
+      : `<p>Ta progression (${esc(contenu(aSauver()))}) est gardée dans ce navigateur seulement. Elle disparaît si tu vides les données du site : garde une sauvegarde à jour, sur ton ordinateur ou dans un dossier synchronisé.</p>`) + `
       <p class="hint" style="margin-bottom:8px">${derniere ? 'Dernière sauvegarde : le ' + esc(enFR(derniere)) + (j >= 1 ? ' (il y a ' + j + ' jour' + (j > 1 ? 's' : '') + ')' : '') + '.' : 'Aucune sauvegarde pour l\'instant.'}${vieille ? ' <span class="fb ko">Pense à en faire une.</span>' : ''}</p>`;
     $('svDl').hidden = !(autonome || dl);
     $('svCopy').classList.toggle('main', !(autonome || dl));
@@ -1153,7 +1174,6 @@ const CO = (() => {
     const max = Math.max(1, ...entries.map(e => e[1]));
     return entries.map(([k, v]) => `<div class="bar ${cls}"><span>${esc(dict[k] || k)}</span><span class="tr"><i style="width:${(100 * v / max).toFixed(0)}%"></i></span><b>${v}</b></div>`).join('');
   }
-  const plur = (n, mot) => n + ' ' + mot + (n > 1 ? 's' : '');
   /* Carte « dossier » : explication et import si vide, source et actions sinon */
   function renderDossier() {
     const has = !!DOSSIER_SRC;
