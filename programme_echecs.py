@@ -35,7 +35,7 @@ from pathlib import Path
 
 NOM = "Programme d'échecs"
 APPLICATION = "programme-echecs"          # renvoyé par l'API, pour que la page reconnaisse son serveur
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PORT_DEFAUT = 8765
 FICHIER = "progression.json"
 COPIES = "copies"
