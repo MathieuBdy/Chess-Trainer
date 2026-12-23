@@ -59,7 +59,7 @@ function checkDossier(d) {
   list('exercices').forEach((x, i) => {
     const tag = 'exercice ' + ((x && x.id) || 'n° ' + (i + 1));
     if (!x || !str(x.id)) { E.push(tag + ' : « id » manquant'); return; }
-    if (xids.has(x.id) || x.id === 'securite') E.push(tag + ' : id en double ou réservé');
+    if (xids.has(x.id) || x.id === 'securite' || x.id === 'menace') E.push(tag + ' : id en double ou réservé');
     xids.add(x.id);
     if (x.partie !== undefined && !ids.has(x.partie)) E.push(tag + ' : partie « ' + x.partie + ' » introuvable');
     if (x.t !== 'line' && x.t !== 'mate') E.push(tag + ' : « t » doit valoir "line" ou "mate"');

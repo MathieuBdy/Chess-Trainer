@@ -60,6 +60,12 @@ python programme_echecs.py --navigateur    # dans le navigateur par défaut
   1. Dans l'onglet **Actions**, choisir **Application Windows**, puis **Run workflow**. Le .zip apparaît dans les **Artifacts** de l'exécution.
   2. Autre possibilité : créer une version avec `git tag v1.0.0` puis `git push --tags`. Le .zip est alors joint automatiquement à une **Release**.
 
+## Exercice « Que menace l'adversaire ? »
+
+Dans **Exercices**, l'onglet **Menaces** propose des séries de 10 positions. L'adversaire vient de jouer : il faut jouer à sa place le coup qu'il menace, ou répondre « Aucune menace ». La correction montre la menace et la meilleure réponse, puis un bilan donne le score par type de menace.
+
+Les positions (`app/js/data-menaces.js`) viennent de parties que Maia a jouées contre elle-même, à un niveau de 800 à 1300. Elles ont été vérifiées par Stockfish 19.
+
 ## Commentaires par une IA
 
 Le programme analyse lui-même les parties avec Stockfish. Une IA de ton choix (Claude, ChatGPT, Gemini, Le Chat…) peut ensuite les commenter, par simple copier-coller : la page n'envoie rien elle-même et aucune clé n'est nécessaire.

@@ -940,8 +940,9 @@ const L = (() => {
 const X = (() => {
   const KEY = 'echiquier-exercices-v1';
   let S = Object.assign({ done: {}, streak: 0, best: 0, n: 0, ok: 0 }, store.get(KEY) || {});
-  let tab = 'safe', pool = null, item = null, answered = false, exo = null, pending = null;
-  const board = createBoard($('xBd'), { movable: () => tab === 'pos' && !!exo && runner.movable(), onMove: m => runner.onMove(m) });
+  S.menace = Object.assign({ n: 0, ok: 0, streak: 0, best: 0, vus: {} }, S.menace || {});
+  let tab = 'menace', pool = null, item = null, answered = false, exo = null, pending = null;
+  const board = createBoard($('xBd'), { movable: () => tab === 'menace' ? ME.movable() : tab === 'pos' && !!exo && runner.movable(), onMove: m => tab === 'menace' ? ME.onMove(m) : runner.onMove(m) });
   const runner = createRunner(board, {
     onStatus: (kind, t) => { $('xFb2').innerHTML = t ? `<span class="fb ${kind}">${esc(t)}</span>` : ''; },
     onDone: () => { S.done[exo.id] = true; save(); renderList(); }
@@ -1029,12 +1030,144 @@ const X = (() => {
     $('xStatus').innerHTML = `<span>${runner.side === 'w' ? 'Les Blancs' : 'Les Noirs'} jouent</span>`;
     renderList();
   }
+  /* ---- « Que menace l'adversaire ? » : séries de 10 positions (js/data-menaces.js) ----
+     L'élève joue, à la place de l'adversaire, le coup que celui-ci menace, ou répond « Aucune menace ».
+     Seule une bonne réponse du premier coup, sans indice, compte dans le score. */
+  const ME = (() => {
+    const TAILLE = 10, TYPES = { mat: 'Mat', prise: 'Pièce à prendre', double: 'Attaque double', aucune: 'Aucune menace' };
+    let serie = null, c = null, timer = null;
+    const uci = m => sqName(m.from) + sqName(m.to) + (m.promo || '');
+    const coup = (s, u) => legal(s).find(m => uci(m) === u);
+    const fleche = (m, col) => ({ t: 'a', f: m.from, to: m.to, c: col });
+    const camp = s => s.turn === 'w' ? 'Les Blancs' : 'Les Noirs';
+    const san = (s, m) => (s.turn === 'b' ? '...' : '') + toSAN(s, m);
+    const melange = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+    /* Positions jamais vues d'abord, puis les ratées, puis les plus anciennes ; de la plus facile à la plus difficile */
+    function tirer() {
+      const vus = S.menace.vus, rang = x => { const v = vus[x.id]; return !v ? 0 : v.ok ? 2 : 1; };
+      const trier = l => melange(l.slice()).sort((a, b) => rang(a) - rang(b) || ((vus[a.id] || {}).t || 0) - ((vus[b.id] || {}).t || 0));
+      const calmes = Math.random() < .5 ? 2 : 3, vraies = MENACES.filter(x => x.type !== 'aucune'), l = [];
+      [3, 3, TAILLE - 6 - calmes].forEach((n, k) => l.push(...trier(vraies.filter(x => x.niv === k + 1)).slice(0, n)));
+      for (const x of trier(MENACES.filter(x => x.type === 'aucune')).slice(0, calmes)) l.splice(Math.floor(Math.random() * (l.length + 1)), 0, x);
+      return l;
+    }
+    function nouvelle(items) { serie = { items: items || tirer(), i: 0, res: [] }; charger(); }
+    function charger() {
+      const x = serie.items[serie.i], av = parseFEN(x.av), dernier = coup(av, x.m), s = makeMove(av, dernier);
+      /* q : la même position, comme si l'adversaire pouvait rejouer tout de suite */
+      c = { x, av, s, q: Object.assign({}, s, { turn: av.turn, ep: -1 }), dernier, fini: false, erreurs: 0, aide: 0, bloque: true, fb: null };
+      afficher();
+      board.set(c.av, null, []);
+      const moi = c;
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (c !== moi) return; c.bloque = false; if (tab === 'menace') placer(); }, 700);
+    }
+    /* Échiquier selon l'état : on cherche (à l'adversaire de rejouer), ou la correction */
+    function placer() {
+      board.flipped = c.s.turn === 'b';
+      if (!c.fini) { board.set(c.q, c.dernier, c.aide > 1 && c.x.sol ? [{ t: 'c', s: coup(c.q, c.x.sol[0]).from, c: 'r' }] : []); return; }
+      const sh = [fleche(coup(c.s, c.x.rep[0]), 'g')];
+      if (c.x.sol) sh.push(fleche(coup(c.q, c.x.sol[0]), 'r'));      // en dernier : jamais cachée par la verte
+      board.set(c.s, c.dernier, sh);
+    }
+    function barre() {
+      $('xmBar').innerHTML = serie.items.map((x, i) => `<i class="${serie.res[i] || ''}${i === serie.i && !serie.bilan ? ' cur' : ''}"></i>`).join('');
+      $('xmBar').setAttribute('aria-label', serie.bilan ? 'Série terminée' : 'Position ' + (serie.i + 1) + ' sur ' + serie.items.length);
+      const M = S.menace;
+      $('xmScore').innerHTML = `<span>D'affilée : <b>${M.streak}</b></span><span>Record : <b>${M.best}</b></span><span>Réussite : <b>${M.n ? Math.round(100 * M.ok / M.n) : 0} %</b> sur ${M.n}</span>`;
+    }
+    function afficher() {
+      const fin = !!serie.bilan;
+      $('xmJeu').hidden = fin; $('xmBilan').hidden = !fin;
+      barre();
+      if (fin) { bilan(); return; }
+      const qui = camp(c.av), eux = c.av.turn === 'w' ? 'Blancs' : 'Noirs';
+      $('xmNum').textContent = 'position ' + (serie.i + 1) + ' sur ' + serie.items.length;
+      $('xmQ').innerHTML = `${qui} viennent de jouer <b class="mvname">${esc(san(c.av, c.dernier))}</b>. S'ils pouvaient rejouer tout de suite, quel coup te ferait le plus mal ? <b>Joue ce coup à leur place</b>, ou réponds « Aucune menace ».`;
+      $('xmFb').innerHTML = c.fb ? `<span class="fb ${c.fb[0]}">${esc(c.fb[1])}</span>` : '';
+      $('xmExpl').textContent = c.fb && c.fb[2] || '';
+      $('xmRep').textContent = c.fini ? (c.x.type === 'aucune' ? 'Un bon coup pour toi : ' : 'Ta meilleure réponse : ') + c.x.rep.map(u => san(c.s, coup(c.s, u))).join(' ou ') + ' (flèche verte).' : '';
+      $('xmCherche').hidden = c.fini; $('xmSuite').hidden = !c.fini;
+      $('xmNext').textContent = serie.i + 1 < serie.items.length ? 'Position suivante ▶' : 'Voir le bilan ▶';
+      $('xStatus').innerHTML = c.fini ? `<span>À toi de jouer${c.x.sol ? ' ; flèche rouge : la menace' : ''}</span>` : `<span>Tu as les <b>${eux === 'Noirs' ? 'Blancs' : 'Noirs'}</b> ; bouge une pièce des <b>${eux}</b></span>`;
+    }
+    function dire(k, t, d) { c.fb = [k, t, d]; afficher(); }
+    /* Fin de la position : note = 'ok' (du premier coup), 'aide' (trouvée après une erreur ou un indice), 'ko' (réponse montrée) */
+    function finir(note, titre) {
+      const M = S.menace, ok = note === 'ok';
+      c.fini = true; c.bloque = false; clearTimeout(timer);
+      serie.res[serie.i] = note;
+      M.n++; if (ok) { M.ok++; M.streak++; M.best = Math.max(M.best, M.streak); } else M.streak = 0;
+      M.vus[c.x.id] = { ok: ok ? 1 : 0, t: Date.now() };
+      save();
+      dire(ok ? 'ok' : note === 'aide' ? 'info' : 'ko', titre, c.x.txt);
+      placer();
+    }
+    const trouve = t => finir(c.erreurs || c.aide ? 'aide' : 'ok', c.erreurs ? t + ' Trouvé, mais pas du premier coup.' : c.aide ? t + ' Trouvé avec un indice.' : t);
+    function onMove(m) {
+      const u = uci(m), x = c.x;
+      if (x.sol && x.sol.includes(u)) { trouve('Oui, c\'est la menace !'); return; }
+      const nom = san(c.q, m), sec = moveSafety(c.q, m), prise = !!c.q.b[m.to];
+      const demi = x.demi && x.demi.includes(u);
+      if (!demi) c.erreurs++;
+      const moi = c, s2 = makeMove(c.q, m);
+      c.bloque = true; board.set(s2, m, !demi && sec.gain < 0 && sec.reply ? [fleche(sec.reply, 'g')] : []);
+      if (demi) dire('info', 'Bien vu, mais il y a plus fort.', nom + ' te gênerait déjà. Cherche un coup encore plus grave.');
+      else dire('ko', 'Ce n\'est pas une vraie menace.', sec.gain < 0 && sec.reply ? `Après ${nom}, tu réponds ${san(s2, sec.reply)} et c'est l'adversaire qui perd du matériel.` : prise && sec.gain === 0 ? `${nom} ne serait qu'un échange.` : `${nom} ne te ferait pas perdre grand-chose.`);
+      timer = setTimeout(() => { if (c !== moi) return; c.bloque = false; if (tab === 'menace') placer(); }, 1300);
+    }
+    function aucune() {
+      if (c.fini || c.bloque) return;
+      if (!c.x.sol) { trouve('Exact, rien à craindre !'); return; }
+      c.erreurs++; dire('ko', 'Si, il y a une menace.', 'Regarde ses échecs, puis ses prises, puis les coups qui attaquent deux pièces à la fois.');
+    }
+    function indice() {
+      if (c.fini) return;
+      c.aide++;
+      const T = { mat: 'Ton roi est-il à l\'abri ? Passe en revue tous ses échecs.', prise: 'Une de tes pièces est mal défendue. Passe en revue toutes ses prises.', double: 'Cherche un coup qui attaque deux cibles en même temps.', aucune: 'Vérifie chaque échec et chaque prise : est-ce que l\'un d\'eux lui rapporte vraiment quelque chose ?' };
+      dire('info', 'Indice', c.aide > 1 && c.x.sol ? 'Le cercle rouge montre la pièce dangereuse.' : T[c.x.type]);
+      if (!c.bloque) placer();
+    }
+    function suivante() {
+      if (!c.fini) return;
+      if (serie.i + 1 < serie.items.length) { serie.i++; charger(); return; }
+      serie.bilan = true; afficher();
+    }
+    function bilan() {
+      const n = serie.items.length, ok = serie.res.filter(r => r === 'ok').length, rate = serie.items.filter((x, i) => serie.res[i] !== 'ok');
+      $('xmNote').textContent = ok + ' sur ' + n;
+      $('xmMot').textContent = ok === n ? 'Sans faute : le réflexe est là. À refaire en partie, à chaque coup adverse.' : ok >= n * .7 ? 'Bonne série. Regarde ce qui t\'a échappé, puis applique la même question en partie.' : 'C\'est en répétant que le réflexe vient. Prends ton temps : échecs, prises, puis attaques doubles.';
+      const lignes = Object.keys(TYPES).map(t => { const ix = serie.items.map((x, i) => i).filter(i => serie.items[i].type === t); return ix.length ? `<dt>${TYPES[t]}</dt><dd>${ix.filter(i => serie.res[i] === 'ok').length} sur ${ix.length}</dd>` : ''; });
+      $('xmTypes').innerHTML = lignes.join('');
+      $('xmRates').hidden = !rate.length; $('xmRates').textContent = rate.length > 1 ? 'Revoir les ' + rate.length + ' ratées' : 'Revoir la ratée';
+      $('xStatus').innerHTML = '<span>Série terminée</span>';
+    }
+    $('xmNon').onclick = aucune;
+    $('xmHint').onclick = indice;
+    $('xmVoir').onclick = () => { if (!c.fini) finir('ko', 'La réponse'); };
+    $('xmNext').onclick = suivante;
+    $('xmNew').onclick = () => nouvelle();
+    $('xmRates').onclick = () => nouvelle(serie.items.filter((x, i) => serie.res[i] !== 'ok'));
+    return {
+      movable: () => !!c && !c.fini && !c.bloque,
+      onMove,
+      enter() { if (!serie) nouvelle(); else { c.bloque = false; clearTimeout(timer); afficher(); placer(); } },
+      key(e) {
+        if (serie.bilan) return;
+        if (c.fini) { if (e.key === 'Enter' || e.key === 'ArrowRight') suivante(); return; }
+        if (e.key === 'a') aucune(); if (e.key === 'i') indice();
+      }
+    };
+  })();
   function setTab(t) {
     tab = t;
+    $('xTabM').setAttribute('aria-pressed', t === 'menace'); $('xMenace').hidden = t !== 'menace';
     $('xTabS').setAttribute('aria-pressed', t === 'safe'); $('xTabP').setAttribute('aria-pressed', t === 'pos');
     $('xSafe').hidden = t !== 'safe'; $('xPos').hidden = t !== 'pos';
-    if (t === 'safe') nextDrill(); else openExo(exo ? exo.id : (EXOS.find(e => !S.done[e.id]) || EXOS[0] || {}).id);
+    if (t === 'menace') ME.enter(); else if (t === 'safe') nextDrill(); else openExo(exo ? exo.id : (EXOS.find(e => !S.done[e.id]) || EXOS[0] || {}).id);
   }
+  $('xTabM').onclick = () => setTab('menace');
   $('xTabS').onclick = () => setTab('safe');
   $('xTabP').onclick = () => setTab('pos');
   $('xSafeBtn').onclick = () => answer(true);
@@ -1053,10 +1186,10 @@ const X = (() => {
     get stats() { return S; },
     get doneCount() { return EXOS.filter(e => S.done[e.id]).length; },
     enter() {
-      if (pending) { const id = pending; pending = null; if (id === 'securite') setTab('safe'); else { exo = EXOS.find(e => e.id === id) || exo; setTab('pos'); } }
+      if (pending) { const id = pending; pending = null; if (id === 'menace') setTab('menace'); else if (id === 'securite') setTab('safe'); else { exo = EXOS.find(e => e.id === id) || exo; setTab('pos'); } }
       else setTab(tab);
     },
-    key(e) { if (tab === 'safe') { if (e.key === 's') answer(true); if (e.key === 'p') answer(false); if (e.key === 'Enter' || e.key === 'ArrowRight') { if (answered) nextDrill(); } } }
+    key(e) { if (tab === 'menace') { ME.key(e); return; } if (tab === 'safe') { if (e.key === 's') answer(true); if (e.key === 'p') answer(false); if (e.key === 'Enter' || e.key === 'ArrowRight') { if (answered) nextDrill(); } } }
   };
 })();
 
@@ -1273,6 +1406,7 @@ const CO = (() => {
       [L.done + '/' + L.total, 'leçons terminées'],
       [O.mastered + '/' + O.total, 'lignes d\'ouverture maîtrisées (3 points ou plus)'],
       ...(EXOS.length ? [[X.doneCount + '/' + EXOS.length, 'positions de tes parties résolues']] : []),
+      [xs.menace.best, 'record d\'affilée « que menace l\'adversaire ? »'],
       [xs.best, 'record de série « pièce en sécurité ? »']
     ].map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
     if (!DOSSIER_SRC) { $('cMaj').textContent = 'Aucun dossier chargé'; return; }
@@ -1293,7 +1427,7 @@ const CO = (() => {
   const catalogue = () => ({
     lecons: new Map(LESSONS.map(l => [l.id, l.title])),
     ouvertures: new Map(OPENINGS.map(o => [o.id, o.name])),
-    exercices: new Map(EXOS.map(x => [x.id, x.titre || x.id]))
+    exercices: new Map([['menace', 'Que menace l\'adversaire ?'], ['securite', 'Pièce en sécurité ?'], ...EXOS.map(x => [x.id, x.titre || x.id])])
   });
   function consigneBilan() {
     const cat = catalogue(), tags = Object.assign({}, COACH.tags), forts = Object.assign({}, COACH.forts);

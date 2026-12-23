@@ -75,7 +75,7 @@ div.tile{opacity:.92}
     <a class="tile" href="#jouer"><svg id="t-jouer" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Jouer contre l'ordinateur</h3><p>Stockfish en 8 niveaux, ou Maia, qui joue comme un humain de 600 à 1800 Elo. Les dessins s'effacent dès que tu touches une pièce. Analyse en un clic.</p><span class="chip" id="c-jouer">Outil</span></div></a>
     <a class="tile" href="#ouvertures"><svg id="t-ouvertures" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Entraînement aux ouvertures</h3><p>Londres, Caro-Kann, Est-Indienne : découvre chaque ligne coup par coup, puis rejoue-la de mémoire.</p><span class="chip" id="c-ouvertures"></span></div></a>
     <a class="tile" href="#lecons"><svg id="t-lecons" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Leçons</h3><p>Tactique, mats types, finales contre Stockfish, plans de tes ouvertures. Toutes accessibles.</p><span class="chip" id="c-lecons"></span></div></a>
-    <a class="tile" href="#exercices"><svg id="t-exercices" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Exercices</h3><p>« Pièce en sécurité ? » pour le réflexe de vérification, et les positions clés de tes parties.</p><span class="chip" id="c-exercices"></span></div></a>
+    <a class="tile" href="#exercices"><svg id="t-exercices" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Exercices</h3><p>« Que menace l'adversaire ? » et « Pièce en sécurité ? » pour les bons réflexes, et les positions clés de tes parties.</p><span class="chip" id="c-exercices"></span></div></a>
     <a class="tile" href="#coaching"><svg id="t-coaching" viewBox="0 0 400 400" aria-hidden="true"></svg><div><h3>Coaching</h3><p>Tes parties analysées, tes erreurs récurrentes, tes points forts et les priorités du moment.</p><span class="chip" id="c-coaching"></span></div></a>
   </nav>
   <style>
@@ -500,6 +500,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .stepbar{display:flex;gap:4px;margin:4px 0 10px}
 .stepbar i{flex:1;height:6px;border-radius:3px;background:var(--line)}
 .stepbar i.ok{background:var(--acc)}
+.stepbar i.aide{background:#e09400}.stepbar i.ko{background:#c0392b}
 .stepbar i.cur{outline:2px solid var(--ink);outline-offset:1px}
 .cat{padding:0 max(3vw,16px) 36px;max-width:1240px}
 .cat h2{font-size:22px;margin:22px 0 10px}
@@ -511,6 +512,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .lcard em{font-style:normal;font-size:13px;font-weight:600;color:var(--acc)}
 .lcard em.new{color:var(--mute)}
 .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.tabs.t3{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr)}.tabs.t3 .btn{padding:6px 8px}
+.xnote{margin:4px 0 8px;font-size:17px}.xnote b{font-size:30px;margin-right:4px;font-variant-numeric:tabular-nums}
 .score{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px;color:var(--mute)}
 .score b{color:var(--ink);font-variant-numeric:tabular-nums}
 .xlist{display:flex;flex-direction:column;gap:6px}
@@ -614,7 +617,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 
 <!-- ================= EXERCICES ================= -->
 <section class="view" id="v-exercices" aria-label="Exercices" hidden>
-  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Exercices</h1><p>Le réflexe de vérification, et tes propres positions</p></div>
+  <div class="mbar"><a class="back" href="#accueil">← Menu</a><h1>Exercices</h1><p>Les réflexes de vérification, et tes propres positions</p></div>
   <main class="app">
     <div class="col">
       <section class="boardcol o1" aria-label="Échiquier">
@@ -624,11 +627,33 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
     </div>
     <div class="col">
       <div class="card o2">
-        <div class="tabs" role="group" aria-label="Type d'exercice">
-          <button class="btn" id="xTabS" aria-pressed="true">Pièce en sécurité ?</button>
+        <div class="tabs t3" role="group" aria-label="Type d'exercice">
+          <button class="btn" id="xTabM" aria-pressed="true">Menaces</button>
+          <button class="btn" id="xTabS" aria-pressed="false">Pièce en sécurité ?</button>
           <button class="btn" id="xTabP" aria-pressed="false">Tes positions</button>
         </div>
-        <div id="xSafe">
+        <div id="xMenace">
+          <div class="stepbar" id="xmBar" role="img"></div>
+          <div id="xmJeu">
+            <h2>Que menace l'adversaire ? <small id="xmNum"></small></h2>
+            <p class="expl" id="xmQ"></p>
+            <div id="xmFb" role="status"></div>
+            <p class="expl" id="xmExpl" style="min-height:0"></p>
+            <p class="expl" id="xmRep" style="min-height:0"></p>
+            <div class="row" id="xmCherche"><button class="btn" id="xmNon">Aucune menace</button><button class="btn" id="xmHint">Indice</button><button class="btn" id="xmVoir">Voir la réponse</button></div>
+            <div class="row" id="xmSuite" hidden><button class="btn main" id="xmNext">Position suivante ▶</button></div>
+          </div>
+          <div id="xmBilan" hidden>
+            <h2>Bilan de la série</h2>
+            <p class="xnote"><b id="xmNote"></b> du premier coup, sans indice</p>
+            <p class="expl" id="xmMot" style="min-height:0"></p>
+            <dl class="kv" id="xmTypes"></dl>
+            <div class="row" style="margin-top:14px"><button class="btn main" id="xmNew">Nouvelle série</button><button class="btn" id="xmRates">Revoir les ratées</button></div>
+          </div>
+          <div class="score" id="xmScore" style="margin-top:12px"></div>
+          <p class="hint">Seule une bonne réponse du premier coup, sans indice, compte dans le score. Raccourcis clavier : A = aucune menace, I = indice, Entrée = suivante. Positions issues de parties jouées par Maia à un niveau de 800 à 1300, puis vérifiées par Stockfish.</p>
+        </div>
+        <div id="xSafe" hidden>
           <h2>Ce coup est-il sûr ? <small id="xWho"></small></h2>
           <p class="expl" id="xQ">La flèche jaune montre un coup possible. Après ce coup, l'adversaire peut-il gagner du matériel ? Vérifie la case d'arrivée, ce que la pièce défendait avant de partir, et les pièces déjà mal défendues.</p>
           <div class="row" id="xAns"><button class="btn" id="xSafeBtn">Sûr</button><button class="btn" id="xLoseBtn">Il perd du matériel</button></div>
@@ -751,6 +776,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 <script src="js/icons.js"></script>
 <script src="js/data-openings.js"></script>
 <script src="js/data-lessons.js"></script>
+<script src="js/data-menaces.js"></script>
 <script src="js/data-coach.js"></script>
 <script src="js/dossier.js"></script>
 <script src="js/data-exemple.js"></script>
