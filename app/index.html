@@ -182,14 +182,15 @@ input[type=text],select{min-height:44px;border:1px solid var(--line);border-radi
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:8px}
 .actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}.actions:empty{display:none}
 @media(min-width:900px){#v-jouer .boardcol,#v-ouvertures .boardcol,#v-lecons .boardcol,#v-exercices .boardcol{position:sticky;top:12px}}
-/* Téléphone (et fenêtre étroite) : échiquier épinglé en haut, boutons fixes en bas, le texte défile entre les deux.
+/* Téléphone (et fenêtre étroite) : titre et échiquier épinglés en haut, boutons fixes en bas, le texte défile entre les deux.
    Désactivé si l'écran est trop bas (téléphone couché) : la page défile alors normalement. */
 @media(max-width:899px) and (min-height:520px){
-.mbar{flex-wrap:nowrap;padding:6px 12px;gap:12px}.mbar h1{font-size:22px}.mbar p{display:none}.mbar a.back{white-space:nowrap}
+:root{--tete:52px}
+.mbar{position:sticky;top:0;z-index:6;height:var(--tete);background:var(--bg);flex-wrap:nowrap;padding:4px 12px;gap:12px}.mbar h1{font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mbar p{display:none}.mbar a.back{white-space:nowrap}
 .app{display:flex;flex-direction:column;gap:12px;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
-.app .boardcol{--reste:290px;position:sticky;top:0;z-index:5;gap:4px;margin:0 calc(-1*max(3vw,16px));padding-bottom:6px;background:var(--bg);border-bottom:1px solid var(--line)}
+.app .boardcol{--reste:320px;position:sticky;top:var(--tete);z-index:5;gap:4px;margin:0 calc(-1*max(3vw,16px));padding-bottom:6px;background:var(--bg);border-bottom:1px solid var(--line)}
 .app .boardcol .brow{width:max(240px,min(100%,calc(100svh - var(--reste))));margin:0 auto}
-#v-jouer .boardcol,#v-analyse .boardcol{--reste:330px}
+#v-jouer .boardcol,#v-analyse .boardcol{--reste:365px}
 .app .boardcol .wrap{border-radius:0}
 .app .boardcol .pl,.app .boardcol .status{padding:0 12px}
 .app .boardcol .status{font-size:14px}
@@ -201,8 +202,13 @@ input[type=text],select{min-height:44px;border:1px solid var(--line);border-radi
 input[type=text],select,textarea,.pont textarea{font-size:16px}        /* en dessous de 16 px, iOS zoome quand on écrit */
 #v-ouvertures.choix .boardcol{display:none}
 /* un élément amené à l'écran (focus, scrollIntoView) s'arrête entre l'échiquier et la barre du bas */
-html:has(.view:not([hidden]) .app:not([hidden]) .boardcol){scroll-padding:calc(min(100vw,max(240px,100svh - 290px)) + 70px) 0 90px}
-.atool{flex-wrap:nowrap;overflow-x:auto;padding:0 12px 8px;scrollbar-width:none}.atool .btn{flex:none;min-height:40px;padding:4px 10px;font-size:14px}
+html:has(.view:not([hidden]) .app:not([hidden]) .boardcol){scroll-padding:calc(min(100vw,max(240px,100svh - 320px)) + 122px) 0 90px}
+/* Analyse : la barre d'outils et le bandeau passent sous l'échiquier, qui reste ainsi collé au titre */
+#v-analyse{display:flex;flex-direction:column;gap:12px;padding:0 max(3vw,16px) calc(84px + env(safe-area-inset-bottom))}
+#v-analyse .mbar{margin:0 calc(-1*max(3vw,16px)) -12px}#v-analyse .app{display:contents}
+#v-analyse .atool,#v-analyse .exban{order:1;margin-left:0;margin-right:0}#v-analyse .boardcol{order:0}
+.clav{display:none}
+.atool{flex-wrap:nowrap;overflow-x:auto;padding:0;scrollbar-width:none}.atool .btn{flex:none;min-height:40px;padding:4px 10px;font-size:14px}
 }
 a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .err{color:#c0392b;font-size:15px;margin:6px 0 0}
@@ -533,7 +539,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .cat .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
 .lcard{display:flex;flex-direction:column;gap:4px;text-align:left;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);min-height:44px}
 .lcard:hover{border-color:var(--acc)}
-.lcard b{font-size:17px}
+.lcard b{font-size:17px}.lcard span b{font-size:inherit}
 .lcard span{color:var(--mute);font-size:15px}
 .lcard em{font-style:normal;font-size:13px;font-weight:600;color:var(--acc)}
 .lcard em.new{color:var(--mute)}
@@ -659,7 +665,6 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
             <div id="xmFb" role="status"></div>
             <p class="expl" id="xmExpl" style="min-height:0"></p>
             <p class="expl" id="xmRep" style="min-height:0"></p>
-            <p class="expl" id="xmQ"></p>
             <div class="actions" id="xmCherche"><button class="btn" id="xmNon">Aucune menace</button><button class="btn" id="xmHint">Indice</button><button class="btn" id="xmVoir">Voir la réponse</button></div>
             <div class="actions" id="xmSuite" hidden><button class="btn main" id="xmNext">Position suivante ▶</button></div>
           </div>
@@ -671,7 +676,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
             <div class="actions"><button class="btn main" id="xmNew">Nouvelle série</button><button class="btn" id="xmRates">Revoir les ratées</button></div>
           </div>
           <div class="score" id="xmScore" style="margin-top:12px"></div>
-          <p class="hint">Seule une bonne réponse du premier coup, sans indice, compte dans le score. Raccourcis clavier : A = aucune menace, I = indice, Entrée = suivante. Positions issues de parties jouées par Maia à un niveau de 800 à 1300, puis vérifiées par Stockfish.</p>
+          <p class="hint clav">Raccourcis clavier : A = aucune menace, I = indice, Entrée = suivante.</p>
         </div>
         <div id="xSafe" hidden>
           <h2>Ce coup est-il sûr ? <small id="xWho"></small></h2>

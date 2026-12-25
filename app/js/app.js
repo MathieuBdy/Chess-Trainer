@@ -9,7 +9,7 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'nul
 /* Téléphone, échiquier épinglé : ramène le début du texte juste sous l'échiquier */
 function remonter(vue) {
   if (!matchMedia('(max-width:899px) and (min-height:520px)').matches) return;
-  const a = document.querySelector('#v-' + vue + ' .app'), y = a.getBoundingClientRect().top + window.scrollY;
+  const a = document.querySelector('#v-' + vue + ' .app'), y = a.getBoundingClientRect().top + window.scrollY - document.querySelector('#v-' + vue + ' .mbar').offsetHeight;
   if (window.scrollY > y) window.scrollTo(0, y);
 }
 const plur = (n, mot) => n + ' ' + mot + (n > 1 ? 's' : '');
@@ -1144,15 +1144,14 @@ const X = (() => {
       $('xmJeu').hidden = fin; $('xmBilan').hidden = !fin;
       barre();
       if (fin) { bilan(); return; }
-      const qui = camp(c.av), eux = c.av.turn === 'w' ? 'Blancs' : 'Noirs';
+      const qui = camp(c.av);
       $('xmNum').textContent = 'position ' + (serie.i + 1) + ' sur ' + serie.items.length;
-      $('xmQ').innerHTML = `${qui} viennent de jouer <b class="mvname">${esc(san(c.av, c.dernier))}</b>. S'ils pouvaient rejouer tout de suite, que feraient-ils ? <b>Joue ce coup à leur place</b>, ou réponds « Aucune menace ».`;
       $('xmFb').innerHTML = c.fb ? `<span class="fb ${c.fb[0]}">${esc(c.fb[1])}</span>` : '';
       $('xmExpl').textContent = c.fb && c.fb[2] || '';
       $('xmRep').textContent = c.fini ? (c.x.type === 'aucune' ? 'Un bon coup pour toi : ' : 'Ta meilleure réponse : ') + c.x.rep.map(u => san(c.s, coup(c.s, u))).join(' ou ') + ' (flèche verte).' : '';
-      $('xmQ').hidden = c.fini; $('xmCherche').hidden = c.fini; $('xmSuite').hidden = !c.fini;
+      $('xmCherche').hidden = c.fini; $('xmSuite').hidden = !c.fini;
       $('xmNext').textContent = serie.i + 1 < serie.items.length ? 'Position suivante ▶' : 'Voir le bilan ▶';
-      $('xStatus').innerHTML = c.fini ? `<span>À toi de jouer${c.x.sol ? ' ; flèche rouge : la menace' : ''}</span>` : `<span>Tu as les <b>${eux === 'Noirs' ? 'Blancs' : 'Noirs'}</b> ; bouge une pièce des <b>${eux}</b></span>`;
+      $('xStatus').innerHTML = c.fini ? `<span>À toi de jouer${c.x.sol ? ' ; flèche rouge : la menace' : ''}</span>` : `<span>${qui} viennent de jouer <b class="mvname">${esc(san(c.av, c.dernier))}</b></span>`;
     }
     function dire(k, t, d) { c.fb = [k, t, d]; afficher(); }
     /* Fin de la position : note = 'ok' (du premier coup), 'aide' (trouvée après une erreur ou un indice), 'ko' (réponse montrée) */
@@ -1239,7 +1238,7 @@ const X = (() => {
     const taux = (o, vide) => o.n ? `Réussite : ${Math.round(100 * o.ok / o.n)} % sur ${o.n} · record ${o.best}` : vide;
     const carte = (adr, t, d, st, barre) => `<a class="lcard xcard" href="#exercices/${adr}" style="color:inherit;text-decoration:none"><b>${t}</b><span>${d}</span>${barre || ''}<em>${st}</em></a>`;
     $('xCartes').innerHTML =
-      carte('menaces', 'Que menace l\'adversaire ?', 'Trouve ce que prépare le dernier coup adverse. Séries de 10 positions.<br>' + taux(M, 'Pas encore de résultat'), m.txt, m.cases.length ? `<div class="stepbar" aria-hidden="true">${m.cases.map(c => `<i class="${c}"></i>`).join('')}</div>` : '') +
+      carte('menaces', 'Que menace l\'adversaire ?', 'L\'adversaire vient de jouer. Joue <b>à sa place</b> le coup qu\'il menace, ou réponds « Aucune menace ». Séries de 10 ; seule une bonne réponse du premier coup, sans indice, compte.<br>' + taux(M, 'Pas encore de résultat'), m.txt, m.cases.length ? `<div class="stepbar" aria-hidden="true">${m.cases.map(c => `<i class="${c}"></i>`).join('')}</div>` : '') +
       carte('securite', 'Pièce en sécurité ?', 'Un coup est proposé : est-il sûr, ou perd-il du matériel ?<br>' + taux(S, 'Pas encore de résultat'), S.secu ? 'Reprendre la position en cours' : S.streak ? 'Continuer : série de ' + S.streak : 'Commencer') +
       carte('positions', 'Tes positions', n ? 'Les moments clés de tes parties analysées.<br>' + plur(f, 'position') + (f > 1 ? ' résolues' : ' résolue') + ' sur ' + n : 'Les moments clés de tes parties. Il faut d\'abord un dossier de coaching.', !n ? 'Voir comment faire' : f === n ? 'Toutes résolues ✓' : S.pos ? 'Reprendre' : 'Commencer', n ? `<div class="stepbar" aria-hidden="true"><i class="ok" style="flex:${f}"></i><i style="flex:${n - f}"></i></div>` : '');
   }
