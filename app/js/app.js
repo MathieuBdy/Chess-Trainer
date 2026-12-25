@@ -6,6 +6,12 @@ const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const NAGCLS = { 1: 'good', 3: 'good', 2: 'bad', 6: 'bad', 4: 'blun', 5: 'int' };
 const NAGSYM = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!' };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+/* Téléphone, échiquier épinglé : ramène le début du texte juste sous l'échiquier */
+function remonter(vue) {
+  if (!matchMedia('(max-width:899px) and (min-height:520px)').matches) return;
+  const a = document.querySelector('#v-' + vue + ' .app'), y = a.getBoundingClientRect().top + window.scrollY;
+  if (window.scrollY > y) window.scrollTo(0, y);
+}
 const plur = (n, mot) => n + ' ' + mot + (n > 1 ? 's' : '');
 const today = () => { const d = new Date(); return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0'); };
 function material(s) { let d = 0; for (const p of s.b) if (p) d += (p === p.toUpperCase() ? 1 : -1) * VAL[p.toLowerCase()]; return d; }
@@ -729,6 +735,7 @@ const O = (() => {
   function show() {
     const side = op.side === 'w' ? 'Blancs' : 'Noirs';
     board.flipped = op.side === 'b';
+    $('v-ouvertures').classList.toggle('choix', !line);      // sur téléphone, pas d'échiquier vide au-dessus du répertoire
     if (!line) {
       board.set(parseFEN(START), null, []);
       $('oTitle').textContent = op.name; $('oMode').textContent = 'tu as les ' + side;
@@ -744,7 +751,7 @@ const O = (() => {
       $('oFb').innerHTML = '';
       $('oText').innerHTML = ply === 0 ? esc(op.intro) + '<br>Clique sur « Suivant » ou utilise la flèche → du clavier.' : `<span class="mvname">${label(ply - 1)} ${esc(line.moves[ply - 1][0])}</span> : ${esc(line.moves[ply - 1][1])}`;
       $('oLine').innerHTML = line.moves.map((m, k) => `<span class="v${k === ply - 1 ? ' on' : ''}${k >= ply ? ' fut' : ''}" data-k="${k + 1}">${k % 2 ? '' : label(k) + ' '}${esc(m[0])}</span>`).join(' ');
-      $('oBtns').innerHTML = `<button class="btn" data-b="prev" ${ply ? '' : 'disabled'}>◀ Précédent</button><button class="btn main" data-b="next" ${ply < line.moves.length ? '' : 'disabled'}>Suivant ▶</button><button class="btn" data-b="train">S'entraîner sur cette ligne</button>`;
+      $('oBtns').innerHTML = `<button class="btn" data-b="prev" ${ply ? '' : 'disabled'}>◀ Précédent</button><button class="btn main" data-b="next" ${ply < line.moves.length ? '' : 'disabled'}>Suivant ▶</button><button class="btn" data-b="train">S'entraîner</button>`;
       $('oStatus').innerHTML = `<span>Flèche verte : ton coup · flèche bleue : le coup adverse</span>`;
       return;
     }
@@ -758,11 +765,11 @@ const O = (() => {
       : `<button class="btn" data-b="hint">Indice</button><button class="btn" data-b="show">Voir le coup</button><button class="btn" data-b="again">Recommencer</button>`;
     $('oStatus').innerHTML = `<span>${done ? 'Ligne terminée' : busy ? 'L\'adversaire joue…' : '<b>À toi</b> : le coup du répertoire'}</span><span>Erreurs : ${errors} · indices : ${hints}</span>`;
   }
-  function discover(l, k) { line = l; mode = 'disc'; ply = k || 0; renderPanel(); show(); }
+  function discover(l, k) { line = l; mode = 'disc'; ply = k || 0; renderPanel(); show(); remonter('ouvertures'); }
   function train(l) {
     line = l; mode = 'train'; ply = 0; errors = 0; hints = 0; hintLv = 0; done = false; expl = ''; last = null;
     s = parseFEN(START); fbk = { k: 'todo', t: op.side === 'w' ? 'Tu commences.' : 'L\'adversaire commence.' };
-    board.shapes = []; renderPanel(); show(); autoplay();
+    board.shapes = []; renderPanel(); show(); remonter('ouvertures'); autoplay();
   }
   function mix() {
     const w = op.lines.map(l => 2 ** (5 - box(l.id)));
@@ -864,7 +871,7 @@ const L = (() => {
   function mark() { const o = P[les.id] || (P[les.id] = { ok: [] }); if (!o.ok.includes(k)) o.ok.push(k); save(); }
   function fb(kind, t) { $('lFb').innerHTML = t ? `<span class="fb ${kind}">${esc(t)}</span>` : ''; }
   function catalogue() {
-    les = null; $('lLesson').hidden = true; $('lCat').hidden = false;
+    les = null; $('lLesson').hidden = true; $('lCat').hidden = false; $('lBack').textContent = '← Menu';
     $('lSub').textContent = 'Toutes les leçons sont accessibles, dans l\'ordre que tu veux';
     $('lCat').innerHTML = LESSON_THEMES.map(th => `<h2>${esc(th.name)}</h2><div class="grid">` + LESSONS.filter(l => l.theme === th.id).map(l => {
       const n = okSet(l.id).length, st = isDone(l) ? '<em>Terminée ✓</em>' : n ? `<em>${n}/${l.steps.length} étapes</em>` : '<em class="new">Nouvelle</em>';
@@ -875,7 +882,7 @@ const L = (() => {
     les = LESSONS.find(l => l.id === id); if (!les) { catalogue(); return; }
     const ok = okSet(id); k = 0; while (k < les.steps.length - 1 && ok.includes(k)) k++;
     if (isDone(les)) k = 0;
-    $('lCat').hidden = true; $('lLesson').hidden = false;
+    $('lCat').hidden = true; $('lLesson').hidden = false; $('lBack').textContent = '← Leçons';
     $('lSub').textContent = LESSON_THEMES.find(t => t.id === les.theme).name;
     if (les.steps.some(st => st.t === 'defi')) Engine.init();
     renderStep(); window.scrollTo(0, 0);
@@ -885,7 +892,7 @@ const L = (() => {
     $('lCount').textContent = 'Étape ' + (k + 1) + '/' + les.steps.length;
     $('lBar').innerHTML = les.steps.map((_, i) => `<i class="${ok.includes(i) ? 'ok' : ''}${i === k ? ' cur' : ''}"></i>`).join('');
     $('lPrev').disabled = k === 0;
-    $('lNext').textContent = k === les.steps.length - 1 ? 'Terminer la leçon' : ok.includes(k) ? 'Étape suivante ▶' : 'Passer cette étape ▶';
+    $('lNext').textContent = k === les.steps.length - 1 ? 'Terminer la leçon' : ok.includes(k) ? 'Étape suivante ▶' : 'Passer ▶';
   }
   function renderStep() {
     const st = les.steps[k];
@@ -904,7 +911,7 @@ const L = (() => {
       if (st.t === 'mate') fb('todo', 'Mat en ' + st.n + '.');
       $('lTools').innerHTML = `<button class="btn" data-t="hint">Indice</button><button class="btn" data-t="retry">Recommencer</button>` + (st.t === 'defi' ? `<button class="btn" data-t="undo">Reprendre un coup</button>` : '');
     }
-    renderNav();
+    renderNav(); remonter('lecons');
   }
   $('lCat').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) open(b.dataset.id); });
   $('lOpts').addEventListener('click', e => {
@@ -926,7 +933,8 @@ const L = (() => {
     const t = isDone(les) ? 'Leçon terminée ✓' : 'Leçon parcourue : il reste des étapes à réussir.';
     catalogue(); toast(t);
   };
-  $('lBack').onclick = () => { Engine.stop(); catalogue(); };
+  /* Pendant une leçon, le lien du haut ramène à la liste des leçons, sinon au menu principal */
+  $('lBack').onclick = e => { if (!les) return; e.preventDefault(); Engine.stop(); catalogue(); window.scrollTo(0, 0); };
   return {
     open(id) { pending = id; },
     get done() { return LESSONS.filter(isDone).length; },
@@ -941,11 +949,12 @@ const X = (() => {
   const KEY = 'echiquier-exercices-v1';
   let S = Object.assign({ done: {}, streak: 0, best: 0, n: 0, ok: 0 }, store.get(KEY) || {});
   S.menace = Object.assign({ n: 0, ok: 0, streak: 0, best: 0, vus: {} }, S.menace || {});
-  let tab = 'menace', pool = null, item = null, answered = false, exo = null, pending = null;
+  /* tab : exercice ouvert ('menace', 'safe', 'pos'), ou null sur le menu des exercices */
+  let tab = null, pool = null, item = null, answered = false, exo = null;
   const board = createBoard($('xBd'), { movable: () => tab === 'menace' ? ME.movable() : tab === 'pos' && !!exo && runner.movable(), onMove: m => tab === 'menace' ? ME.onMove(m) : runner.onMove(m) });
   const runner = createRunner(board, {
     onStatus: (kind, t) => { $('xFb2').innerHTML = t ? `<span class="fb ${kind}">${esc(t)}</span>` : ''; },
-    onDone: () => { S.done[exo.id] = true; save(); renderList(); }
+    onDone: () => { S.done[exo.id] = true; save(); titrePos(); renderList(); }
   });
   const save = () => store.set(KEY, S);
   function buildPool() {
@@ -957,9 +966,10 @@ const X = (() => {
     pool = [...set];
   }
   const pts = g => { const v = Math.abs(g); return v + (v > 1 ? ' points' : ' point'); };
+  /* La position proposée est gardée (S.secu) : on la retrouve en revenant, tant qu'on n'y a pas répondu */
   function nextDrill() {
     if (!pool) buildPool();
-    answered = false;
+    item = null;
     for (let tries = 0; tries < 60; tries++) {
       const s = parseFEN(pool[Math.floor(Math.random() * pool.length)]);
       if (!legal(s).length || inCheck(s)) continue;
@@ -972,21 +982,38 @@ const X = (() => {
       break;
     }
     if (!item) return;
+    S.secu = { fen: toFEN(item.s), m: sqName(item.m.from) + sqName(item.m.to) }; save();
+    showDrill(); remonter('exercices');
+  }
+  function reprendreDrill() {
+    if (item && !answered) { showDrill(); return; }
+    try {
+      const s = parseFEN(S.secu.fen), m = legal(s).find(x => sqName(x.from) + sqName(x.to) === S.secu.m);
+      if (m) { item = Object.assign({ s, m }, moveSafety(s, m)); showDrill(); return; }
+    } catch (e) {}
+    nextDrill();
+  }
+  function showDrill() {
+    answered = false;
     board.flipped = item.s.turn === 'b';
     board.set(item.s, null, [{ t: 'a', f: item.m.from, to: item.m.to, c: 'y' }]);
     $('xWho').textContent = (item.s.turn === 'w' ? 'Les Blancs' : 'Les Noirs') + ' jouent ' + toSAN(item.s, item.m);
     $('xFb').innerHTML = ''; $('xExpl').textContent = '';
-    $('xSafeBtn').disabled = $('xLoseBtn').disabled = false;
+    phaseDrill(true);
     $('xStatus').innerHTML = '<span>Coup proposé : flèche jaune</span>';
     renderScore();
+  }
+  function phaseDrill(cherche) {
+    $('xQ').hidden = $('xSafeBtn').hidden = $('xLoseBtn').hidden = !cherche;
+    $('xNext').textContent = cherche ? 'Passer ▶' : 'Position suivante ▶'; $('xNext').classList.toggle('main', !cherche);
   }
   function answer(saysSafe) {
     if (answered || !item) return;
     answered = true;
     const safe = item.gain >= 0, ok = saysSafe === safe;
     S.n++; if (ok) { S.ok++; S.streak++; S.best = Math.max(S.best, S.streak); } else S.streak = 0;
-    save();
-    $('xSafeBtn').disabled = $('xLoseBtn').disabled = true;
+    S.secu = null; save();
+    phaseDrill(false);
     $('xFb').innerHTML = `<span class="fb ${ok ? 'ok' : 'ko'}">${ok ? 'Bonne réponse !' : 'Raté.'}</span>`;
     const san = toSAN(item.s, item.m);
     const shapes = [];
@@ -1006,8 +1033,28 @@ const X = (() => {
     renderScore();
   }
   function renderScore() { $('xScore').innerHTML = `<span>Série : <b>${S.streak}</b></span><span>Record : <b>${S.best}</b></span><span>Réussite : <b>${S.n ? Math.round(100 * S.ok / S.n) : 0} %</b> sur ${S.n}</span>`; }
+  /* Tes positions : numérotées de la partie la plus ancienne à la plus récente, donc les nouvelles arrivent à la fin.
+     Pas de titre avant d'avoir trouvé : il donnerait souvent la solution (« La fourchette ratée »). */
+  function ordrePos() {
+    const cle = e => { const p = COACH.parties.find(g => g.id === e.partie), m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(p && p.date || ''); return (m ? m[3] + m[2] + m[1] : '9') + ' ' + (e.partie || ''); };
+    return EXOS.map((e, i) => ({ e, i, k: cle(e) })).sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i).map(x => x.e);
+  }
+  const contreQui = p => /noir/i.test(p.couleur || '') ? p.blancs : p.noirs;
   function renderList() {
-    $('xList').innerHTML = EXOS.map(e => `<button class="xrow${e === exo ? ' cur' : ''}" data-id="${e.id}"><span>${esc(e.titre)}</span>${S.done[e.id] ? '<small>✓</small>' : ''}</button>`).join('');
+    const l = ordrePos(); let h = '', part = {};
+    l.forEach((e, i) => {
+      if (e.partie !== part) {
+        part = e.partie; const p = COACH.parties.find(g => g.id === part);
+        h += (i ? '</div>' : '') + `<p class="xgrp">${p ? 'Partie du ' + esc(p.date) + (contreQui(p) ? ' contre ' + esc(contreQui(p)) : '') : 'Autres positions'}</p><div class="xgrid">`;
+      }
+      h += `<button class="xnum${S.done[e.id] ? ' ok' : ''}${e === exo ? ' cur' : ''}" data-id="${esc(e.id)}" aria-label="Position ${i + 1}${S.done[e.id] ? ', résolue' : ''}"${e === exo ? ' aria-current="true"' : ''}>${i + 1}</button>`;
+    });
+    $('xList').innerHTML = l.length ? h + '</div><p class="hint">En vert : positions résolues. Le nom d\'une position s\'affiche une fois que tu l\'as trouvée.</p>' : '';
+  }
+  function titrePos() {
+    const l = ordrePos();
+    $('xTitle').textContent = 'Position ' + (l.indexOf(exo) + 1) + (S.done[exo.id] && exo.titre ? ' : ' + exo.titre : '');
+    $('xFrom').textContent = (D.exemple ? 'Exemple · ' : '') + plur(X.doneCount, 'résolue') + ' sur ' + l.length;
   }
   /* Sans dossier, pas de positions personnelles : on l'explique au lieu d'un échiquier vide */
   function emptyPos() {
@@ -1022,13 +1069,13 @@ const X = (() => {
   function openExo(id) {
     if (!EXOS.length) return emptyPos();
     $('xHint').hidden = $('xRetry').hidden = $('xNext2').hidden = false;
-    exo = EXOS.find(e => e.id === id) || EXOS[0];
-    const p = COACH.parties.find(g => g.id === exo.partie);
-    $('xTitle').textContent = exo.titre; $('xFrom').textContent = p ? (D.exemple ? 'Exemple · partie du ' : 'Partie du ') + p.date : '';
+    exo = EXOS.find(e => e.id === id) || ordrePos().find(e => !S.done[e.id]) || ordrePos()[0];
+    if (S.pos !== exo.id) { S.pos = exo.id; save(); }
+    titrePos();
     $('xText').textContent = exo.text;
     runner.start(exo);
     $('xStatus').innerHTML = `<span>${runner.side === 'w' ? 'Les Blancs' : 'Les Noirs'} jouent</span>`;
-    renderList();
+    renderList(); remonter('exercices');
   }
   /* ---- « Que menace l'adversaire ? » : séries de 10 positions (js/data-menaces.js) ----
      L'élève joue, à la place de l'adversaire, le coup que celui-ci menace, ou répond « Aucune menace ».
@@ -1052,12 +1099,27 @@ const X = (() => {
       for (const x of trier(MENACES.filter(x => x.type === 'aucune')).slice(0, calmes)) l.splice(Math.floor(Math.random() * (l.length + 1)), 0, x);
       return l;
     }
-    function nouvelle(items) { serie = { items: items || tirer(), i: 0, res: [] }; charger(); }
+    function nouvelle(items) { serie = { items: items || tirer(), i: 0, res: [] }; charger(); garder(); }
+    /* La série en cours est enregistrée : on la reprend là où on en était, même après avoir fermé la page */
+    function garder() {
+      S.menace.serie = { ids: serie.items.map(x => x.id), i: serie.i, res: serie.res, bilan: !!serie.bilan, err: c.erreurs, aide: c.aide };
+      save();
+    }
+    function reprendre() {
+      const g = S.menace.serie, items = g && Array.isArray(g.ids) ? g.ids.map(id => MENACES.find(x => x.id === id)) : [];
+      if (!items.length || items.includes(undefined) || !items[g.i]) return false;
+      serie = { items, i: g.i, res: g.res || [], bilan: g.bilan };
+      charger(); c.erreurs = g.err || 0; c.aide = g.aide || 0;
+      const note = serie.res[serie.i];
+      if (note) { c.fini = true; c.fb = [note === 'ok' ? 'ok' : note === 'aide' ? 'info' : 'ko', note === 'ko' ? 'La réponse' : 'Trouvé', c.x.txt]; }
+      return true;
+    }
     function charger() {
       const x = serie.items[serie.i], av = parseFEN(x.av), dernier = coup(av, x.m), s = makeMove(av, dernier);
       /* q : la même position, comme si l'adversaire pouvait rejouer tout de suite */
       c = { x, av, s, q: Object.assign({}, s, { turn: av.turn, ep: -1 }), dernier, fini: false, erreurs: 0, aide: 0, bloque: true, fb: null };
-      afficher();
+      afficher(); remonter('exercices');
+      board.flipped = s.turn === 'b';
       board.set(c.av, null, []);
       const moi = c;
       clearTimeout(timer);
@@ -1084,11 +1146,11 @@ const X = (() => {
       if (fin) { bilan(); return; }
       const qui = camp(c.av), eux = c.av.turn === 'w' ? 'Blancs' : 'Noirs';
       $('xmNum').textContent = 'position ' + (serie.i + 1) + ' sur ' + serie.items.length;
-      $('xmQ').innerHTML = `${qui} viennent de jouer <b class="mvname">${esc(san(c.av, c.dernier))}</b>. S'ils pouvaient rejouer tout de suite, quel coup te ferait le plus mal ? <b>Joue ce coup à leur place</b>, ou réponds « Aucune menace ».`;
+      $('xmQ').innerHTML = `${qui} viennent de jouer <b class="mvname">${esc(san(c.av, c.dernier))}</b>. S'ils pouvaient rejouer tout de suite, que feraient-ils ? <b>Joue ce coup à leur place</b>, ou réponds « Aucune menace ».`;
       $('xmFb').innerHTML = c.fb ? `<span class="fb ${c.fb[0]}">${esc(c.fb[1])}</span>` : '';
       $('xmExpl').textContent = c.fb && c.fb[2] || '';
       $('xmRep').textContent = c.fini ? (c.x.type === 'aucune' ? 'Un bon coup pour toi : ' : 'Ta meilleure réponse : ') + c.x.rep.map(u => san(c.s, coup(c.s, u))).join(' ou ') + ' (flèche verte).' : '';
-      $('xmCherche').hidden = c.fini; $('xmSuite').hidden = !c.fini;
+      $('xmQ').hidden = c.fini; $('xmCherche').hidden = c.fini; $('xmSuite').hidden = !c.fini;
       $('xmNext').textContent = serie.i + 1 < serie.items.length ? 'Position suivante ▶' : 'Voir le bilan ▶';
       $('xStatus').innerHTML = c.fini ? `<span>À toi de jouer${c.x.sol ? ' ; flèche rouge : la menace' : ''}</span>` : `<span>Tu as les <b>${eux === 'Noirs' ? 'Blancs' : 'Noirs'}</b> ; bouge une pièce des <b>${eux}</b></span>`;
     }
@@ -1100,9 +1162,9 @@ const X = (() => {
       serie.res[serie.i] = note;
       M.n++; if (ok) { M.ok++; M.streak++; M.best = Math.max(M.best, M.streak); } else M.streak = 0;
       M.vus[c.x.id] = { ok: ok ? 1 : 0, t: Date.now() };
-      save();
+      garder();
       dire(ok ? 'ok' : note === 'aide' ? 'info' : 'ko', titre, c.x.txt);
-      placer();
+      placer(); remonter('exercices');
     }
     const trouve = t => finir(c.erreurs || c.aide ? 'aide' : 'ok', c.erreurs ? t + ' Trouvé, mais pas du premier coup.' : c.aide ? t + ' Trouvé avec un indice.' : t);
     function onMove(m) {
@@ -1110,7 +1172,7 @@ const X = (() => {
       if (x.sol && x.sol.includes(u)) { trouve('Oui, c\'est la menace !'); return; }
       const nom = san(c.q, m), sec = moveSafety(c.q, m), prise = !!c.q.b[m.to];
       const demi = x.demi && x.demi.includes(u);
-      if (!demi) c.erreurs++;
+      if (!demi) { c.erreurs++; garder(); }
       const moi = c, s2 = makeMove(c.q, m);
       c.bloque = true; board.set(s2, m, !demi && sec.gain < 0 && sec.reply ? [fleche(sec.reply, 'g')] : []);
       if (demi) dire('info', 'Bien vu, mais il y a plus fort.', nom + ' te gênerait déjà. Cherche un coup encore plus grave.');
@@ -1120,19 +1182,19 @@ const X = (() => {
     function aucune() {
       if (c.fini || c.bloque) return;
       if (!c.x.sol) { trouve('Exact, rien à craindre !'); return; }
-      c.erreurs++; dire('ko', 'Si, il y a une menace.', 'Regarde ses échecs, puis ses prises, puis les coups qui attaquent deux pièces à la fois.');
+      c.erreurs++; garder(); dire('ko', 'Si, il y a une menace.', 'Regarde ses échecs, puis ses prises, puis les coups qui attaquent deux pièces à la fois.');
     }
     function indice() {
       if (c.fini) return;
-      c.aide++;
+      c.aide++; garder();
       const T = { mat: 'Ton roi est-il à l\'abri ? Passe en revue tous ses échecs.', prise: 'Une de tes pièces est mal défendue. Passe en revue toutes ses prises.', double: 'Cherche un coup qui attaque deux cibles en même temps.', aucune: 'Vérifie chaque échec et chaque prise : est-ce que l\'un d\'eux lui rapporte vraiment quelque chose ?' };
       dire('info', 'Indice', c.aide > 1 && c.x.sol ? 'Le cercle rouge montre la pièce dangereuse.' : T[c.x.type]);
       if (!c.bloque) placer();
     }
     function suivante() {
       if (!c.fini) return;
-      if (serie.i + 1 < serie.items.length) { serie.i++; charger(); return; }
-      serie.bilan = true; afficher();
+      if (serie.i + 1 < serie.items.length) { serie.i++; charger(); garder(); return; }
+      serie.bilan = true; garder(); afficher(); remonter('exercices');
     }
     function bilan() {
       const n = serie.items.length, ok = serie.res.filter(r => r === 'ok').length, rate = serie.items.filter((x, i) => serie.res[i] !== 'ok');
@@ -1152,7 +1214,13 @@ const X = (() => {
     return {
       movable: () => !!c && !c.fini && !c.bloque,
       onMove,
-      enter() { if (!serie) nouvelle(); else { c.bloque = false; clearTimeout(timer); afficher(); placer(); } },
+      enter() { if (!serie && !reprendre()) nouvelle(); else { c.bloque = false; clearTimeout(timer); afficher(); placer(); } },
+      /* Pour le menu : [état de la série, cases de la barre] */
+      get resume() {
+        const g = S.menace.serie, r = g && g.res || [], ok = r.filter(x => x === 'ok').length;
+        if (!g || !g.ids) return { txt: 'Commencer une série', cases: [] };
+        return { txt: g.bilan ? 'Dernière série : ' + ok + ' sur ' + g.ids.length : 'Reprendre la série : position ' + (g.i + 1) + ' sur ' + g.ids.length, cases: g.ids.map((_, i) => r[i] || '') };
+      },
       key(e) {
         if (serie.bilan) return;
         if (c.fini) { if (e.key === 'Enter' || e.key === 'ArrowRight') suivante(); return; }
@@ -1160,35 +1228,52 @@ const X = (() => {
       }
     };
   })();
+  /* ---- Menu des exercices, puis un exercice à la fois. Adresses : #exercices, #exercices/menaces, /securite, /positions ---- */
+  const ADR = { menaces: 'menace', securite: 'safe', positions: 'pos' };
+  const NOM = { menace: 'Que menace-t-il ?', safe: 'Pièce en sécurité ?', pos: 'Tes positions' };
+  function menu() {
+    tab = null;
+    $('xMenu').hidden = false; $('xApp').hidden = true;
+    $('xRet').textContent = '← Menu'; $('xRet').href = '#accueil'; $('xH1').textContent = 'Exercices';
+    const m = ME.resume, M = S.menace, n = EXOS.length, f = X.doneCount;
+    const taux = (o, vide) => o.n ? `Réussite : ${Math.round(100 * o.ok / o.n)} % sur ${o.n} · record ${o.best}` : vide;
+    const carte = (adr, t, d, st, barre) => `<a class="lcard xcard" href="#exercices/${adr}" style="color:inherit;text-decoration:none"><b>${t}</b><span>${d}</span>${barre || ''}<em>${st}</em></a>`;
+    $('xCartes').innerHTML =
+      carte('menaces', 'Que menace l\'adversaire ?', 'Trouve ce que prépare le dernier coup adverse. Séries de 10 positions.<br>' + taux(M, 'Pas encore de résultat'), m.txt, m.cases.length ? `<div class="stepbar" aria-hidden="true">${m.cases.map(c => `<i class="${c}"></i>`).join('')}</div>` : '') +
+      carte('securite', 'Pièce en sécurité ?', 'Un coup est proposé : est-il sûr, ou perd-il du matériel ?<br>' + taux(S, 'Pas encore de résultat'), S.secu ? 'Reprendre la position en cours' : S.streak ? 'Continuer : série de ' + S.streak : 'Commencer') +
+      carte('positions', 'Tes positions', n ? 'Les moments clés de tes parties analysées.<br>' + plur(f, 'position') + (f > 1 ? ' résolues' : ' résolue') + ' sur ' + n : 'Les moments clés de tes parties. Il faut d\'abord un dossier de coaching.', !n ? 'Voir comment faire' : f === n ? 'Toutes résolues ✓' : S.pos ? 'Reprendre' : 'Commencer', n ? `<div class="stepbar" aria-hidden="true"><i class="ok" style="flex:${f}"></i><i style="flex:${n - f}"></i></div>` : '');
+  }
   function setTab(t) {
     tab = t;
-    $('xTabM').setAttribute('aria-pressed', t === 'menace'); $('xMenace').hidden = t !== 'menace';
-    $('xTabS').setAttribute('aria-pressed', t === 'safe'); $('xTabP').setAttribute('aria-pressed', t === 'pos');
-    $('xSafe').hidden = t !== 'safe'; $('xPos').hidden = t !== 'pos';
-    if (t === 'menace') ME.enter(); else if (t === 'safe') nextDrill(); else openExo(exo ? exo.id : (EXOS.find(e => !S.done[e.id]) || EXOS[0] || {}).id);
+    $('xMenu').hidden = true; $('xApp').hidden = false;
+    $('xRet').textContent = '← Exercices'; $('xRet').href = '#exercices'; $('xH1').textContent = NOM[t];
+    $('xMenace').hidden = t !== 'menace'; $('xSafe').hidden = t !== 'safe'; $('xPos').hidden = t !== 'pos';
+    if (t === 'menace') ME.enter(); else if (t === 'safe') reprendreDrill(); else openExo(exo ? exo.id : S.pos);
   }
-  $('xTabM').onclick = () => setTab('menace');
-  $('xTabS').onclick = () => setTab('safe');
-  $('xTabP').onclick = () => setTab('pos');
+  const aller = sous => { if (ADR[sous]) setTab(ADR[sous]); else menu(); };
   $('xSafeBtn').onclick = () => answer(true);
   $('xLoseBtn').onclick = () => answer(false);
   $('xNext').onclick = nextDrill;
   $('xHint').onclick = () => runner.hint();
   $('xRetry').onclick = () => { if (exo) openExo(exo.id); };
-  $('xNext2').onclick = () => { if (!exo) return; const i = EXOS.indexOf(exo); openExo(EXOS[(i + 1) % EXOS.length].id); };
+  /* Suivante : la prochaine non résolue, sinon simplement la suivante */
+  $('xNext2').onclick = () => { if (!exo) return; const l = ordrePos(), i = l.indexOf(exo), suite = l.slice(i + 1).concat(l.slice(0, i)); openExo((suite.find(e => !S.done[e.id]) || suite[0] || exo).id); };
   $('xList').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openExo(b.dataset.id); });
   return {
-    open(id) { pending = id; },
-    /* nouveau dossier : positions et pool à reconstruire */
-    reset() { pool = null; exo = null; },
+    /* Adresse d'un exercice depuis un lien du carnet ('menace', 'securite' ou l'id d'une position) */
+    adresse(id) {
+      if (id === 'menace') return 'exercices/menaces';
+      if (id === 'securite') return 'exercices/securite';
+      exo = EXOS.find(e => e.id === id) || exo;
+      return 'exercices/positions';
+    },
+    /* nouveau dossier : positions et pool à reconstruire, sans quitter l'exercice ouvert */
+    reset() { pool = null; exo = null; if (view === 'exercices') { if (!tab) menu(); else if (tab === 'pos') setTab('pos'); } },
     oublier(ids) { if (ids.some(i => S.done[i])) { ids.forEach(i => { delete S.done[i]; }); save(); } },
     get best() { return S.best; },
     get stats() { return S; },
     get doneCount() { return EXOS.filter(e => S.done[e.id]).length; },
-    enter() {
-      if (pending) { const id = pending; pending = null; if (id === 'menace') setTab('menace'); else if (id === 'securite') setTab('safe'); else { exo = EXOS.find(e => e.id === id) || exo; setTab('pos'); } }
-      else setTab(tab);
-    },
+    enter: aller, sous: aller,
     key(e) { if (tab === 'menace') { ME.key(e); return; } if (tab === 'safe') { if (e.key === 's') answer(true); if (e.key === 'p') answer(false); if (e.key === 'Enter' || e.key === 'ArrowRight') { if (answered) nextDrill(); } } }
   };
 })();
@@ -1568,8 +1653,8 @@ Réponds uniquement avec un objet JSON de cette forme :
     const b = e.target.closest('[data-m],[data-g]'); if (!b) return;
     if (b.dataset.g) { const p = COACH.parties.find(x => x.id === b.dataset.g); if (p && A.load(p.pgn, 'Partie annotée chargée dans l\'analyse')) location.hash = 'analyse'; return; }
     const m = b.dataset.m, id = b.dataset.id;
-    if (m === 'lecons') L.open(id); if (m === 'exercices') X.open(id); if (m === 'ouvertures') O.select(id);
-    location.hash = m;
+    if (m === 'lecons') L.open(id); if (m === 'ouvertures') O.select(id);
+    location.hash = m === 'exercices' ? X.adresse(id) : m;
   });
   return { enter: render };
 })();
@@ -2153,7 +2238,7 @@ const D = (() => {
   function choisir() {
     if (exemple) setDossier(DOSSIER_EXEMPLE, 'exemple'); else setDossier(dossierReel(), reel());
     X.reset();
-    if (view === 'accueil' || view === 'coaching' || view === 'exercices') MODS[view].enter();
+    if (view === 'accueil' || view === 'coaching') MODS[view].enter();
   }
   async function charger() {
     try {
@@ -2249,13 +2334,13 @@ $('pModif').onclick = () => { const o = $('pEdit').hidden; $('pEdit').hidden = !
 const MODS = { accueil: H, partie: P, analyse: A, jouer: J, ouvertures: O, lecons: L, exercices: X, coaching: CO, sauvegarde: { enter() { SV.render(); } } };
 let view = null;
 function route() {
-  const h = location.hash.slice(1);
+  const [h, sous] = location.hash.slice(1).split('/');      // « exercices/menaces » : module, puis page du module
   const v = MODS[h] ? h : 'accueil';
-  if (v === view) return;
+  if (v === view) { if (MODS[v].sous) { MODS[v].sous(sous); window.scrollTo(0, 0); } return; }
   if (view && MODS[view].leave) MODS[view].leave();
   view = v;
   for (const k in MODS) $('v-' + k).hidden = k !== v;
-  MODS[v].enter && MODS[v].enter();
+  MODS[v].enter && MODS[v].enter(sous);
   window.scrollTo(0, 0);
 }
 document.addEventListener('keydown', e => {

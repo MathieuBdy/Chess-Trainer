@@ -62,7 +62,7 @@ python programme_echecs.py --navigateur    # dans le navigateur par défaut
 
 ## Exercice « Que menace l'adversaire ? »
 
-Dans **Exercices**, l'onglet **Menaces** propose des séries de 10 positions. L'adversaire vient de jouer : il faut jouer à sa place le coup qu'il menace, ou répondre « Aucune menace ». La correction montre la menace et la meilleure réponse, puis un bilan donne le score par type de menace.
+Dans **Exercices**, cet exercice propose des séries de 10 positions. L'adversaire vient de jouer : il faut jouer à sa place le coup qu'il menace, ou répondre « Aucune menace ». La correction montre la menace et la meilleure réponse, puis un bilan donne le score par type de menace. La série en cours est enregistrée : on la reprend où on l'avait laissée.
 
 Les positions (`app/js/data-menaces.js`) viennent de parties que Maia a jouées contre elle-même, à un niveau de 800 à 1300. Elles ont été vérifiées par Stockfish 19.
 
